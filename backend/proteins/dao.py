@@ -10,6 +10,7 @@ from core.external_services import (
     sort_publications_by_year_desc,
 )
 from core.sparql_client import add_limit_offset, execute_select, keyword_search
+from core.sparql_safety import escape_literal, token_as_regex, validate_token
 
 PROTEIN_TYPE_URI = "http://purl.obolibrary.org/obo/SO_0000104"
 PROTEIN_TYPE_URI2 = "http://purl.agrold.org/vocabulary/Protein"
@@ -59,6 +60,13 @@ def get_proteins_by_keyword(keyword: str, page: int, page_size: int) -> list[dic
 
 
 def get_proteins_id_associated_with_onto_id(onto_id: str, page: int, page_size: int) -> list[dict]:
+    onto_id = validate_token(onto_id, field="ontoId")
+    # ":" -> "_" and the regex pattern are both computed in Python rather
+    # than via SPARQL's own REPLACE/CONCAT: onto_id may contain '.', which
+    # validate_token allows but which is a regex wildcard — token_as_regex
+    # escapes it, and escape_literal then makes the (now possibly
+    # backslash-containing) pattern safe to embed as a SPARQL literal.
+    onto_pattern = escape_literal(token_as_regex(onto_id.replace(":", "_")) + "$")
     query = (
         " BASE <http://purl.agrold.org/> \n"
         "PREFIX rdf:<http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n"
@@ -71,7 +79,7 @@ def get_proteins_id_associated_with_onto_id(onto_id: str, page: int, page_size: 
         " WHERE \n"
         " { \n"
         "    ?ontoElt rdfs:subClassOf ?ontoEltClass. \n"
-        f"     FILTER REGEX(STR(?ontoElt), CONCAT(REPLACE(\"{onto_id}\", \":\", \"_\"), \"$\")) \n"
+        f"     FILTER REGEX(STR(?ontoElt), \"{onto_pattern}\") \n"
         "   } limit 1 \n"
         " }  \n"
         " ?protein ?predicate ?ontoElt . \n"
@@ -84,6 +92,7 @@ def get_proteins_id_associated_with_onto_id(onto_id: str, page: int, page_size: 
 
 
 def get_proteins_associated_with_qtl(qtl_id: str, page: int, page_size: int) -> list[dict]:
+    qtl_id = validate_token(qtl_id, field="qtlId")
     query = (
         "BASE <http://purl.agrold.org/>\n"
         "PREFIX rdfs:<http://www.w3.org/2000/01/rdf-schema#>\n"
@@ -110,6 +119,7 @@ def get_proteins_associated_with_qtl(qtl_id: str, page: int, page_size: int) -> 
 
 
 def get_proteins_encoded_by_gene(gene_id: str, page: int, page_size: int) -> list[dict]:
+    gene_id = validate_token(gene_id, field="geneId")
     query = (
         "BASE <http://purl.agrold.org/>\n"
         "PREFIX vocab: <vocabulary/>\n"
@@ -127,6 +137,7 @@ def get_proteins_encoded_by_gene(gene_id: str, page: int, page_size: int) -> lis
 
 
 def get_protein_labels(protein_id: str) -> set[str]:
+    protein_id = validate_token(protein_id, field="proteinId")
     query = (
         "prefix	agrold:<http://purl.agrold.org/vocabulary/> \n"
         "PREFIX rdf:<http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n"
@@ -137,7 +148,7 @@ def get_protein_labels(protein_id: str) -> set[str]:
         "  ?protein rdfs:label ?label . \n"
         f"  FILTER(?type IN (<{PROTEIN_TYPE_URI}>,<{PROTEIN_TYPE_URI2}>))\n"
         "    BIND(REPLACE(str(?protein), '^.*(#|/)', \"\") AS ?id) .\n"
-        f"    FILTER REGEX(STR(?id), \"{protein_id}\")\n"
+        f"    FILTER(STR(?id) = \"{protein_id}\")\n"
         "}"
     )
     rows = execute_select(query)

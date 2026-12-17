@@ -6,6 +6,7 @@ Ported from agrold.webservices.dao.PathwayDAO.
 from __future__ import annotations
 
 from core.sparql_client import add_limit_offset, execute_select, keyword_search, types_union
+from core.sparql_safety import validate_token
 from genes.dao import TYPE_URIS as GENE_TYPE_URIS
 
 PATHWAY_TYPE1 = "http://semanticscience.org/resource/SIO_010532"
@@ -19,6 +20,7 @@ def get_pathways_by_keyword(keyword: str, page: int, page_size: int) -> list[dic
 
 
 def get_pathways_in_which_participates_gene(gene_id: str, page: int, page_size: int) -> list[dict]:
+    gene_id = validate_token(gene_id, field="geneId")
     query = (
         "BASE <http://purl.agrold.org/>\n"
         "PREFIX vocab:<vocabulary/>\n"

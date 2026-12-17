@@ -29,11 +29,19 @@ def genes_encoding_protein(request):
 @api_view(["GET"])
 def genes_by_locus(request):
     page, page_size = get_pagination(request)
+    try:
+        chromosome_start = int(request.query_params.get("chromosomeStart", ""))
+        chromosome_end = int(request.query_params.get("chromosomeEnd", ""))
+    except ValueError:
+        return Response(
+            {"error": "Invalid parameter", "detail": "chromosomeStart/chromosomeEnd must be integers"},
+            status=400,
+        )
     return Response(
         dao.get_genes_by_locus(
             request.query_params.get("chromosomeNum", ""),
-            request.query_params.get("chromosomeStart", ""),
-            request.query_params.get("chromosomeEnd", ""),
+            chromosome_start,
+            chromosome_end,
             page,
             page_size,
         )
