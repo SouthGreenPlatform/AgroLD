@@ -433,10 +433,11 @@ function processHtmlResult(entitiesType) {
             // router's catch-all sends it to Home), so neither link ever
             // reached its target. "(in Sparql)" now hands the query to
             // /sparql-editor through the same localStorage handoff the
-            // chat page uses; "(Visualize)" is left to the modal's own
-            // "View as graph" tab (reached via the "(display)" link
-            // below) until that modal's state bridge is fixed (see
-            // CLAUDE.md dette technique).
+            // chat page uses; "(Visualize)" now reuses the "(display)"
+            // mechanism below (same .mdpre click handler, which opens the
+            // modal including its own "View as graph" tab), now that the
+            // modal's ModalContext/SearchContext state bridge actually
+            // works.
             (function (uri) {
                 var sparqlLinkBtn = $('<a href="#" style="text-decoration: none; color:#00B5AD; font-weight:bold"> (in Sparql) </a>');
                 sparqlLinkBtn.on("click", function (e) {
@@ -449,6 +450,7 @@ function processHtmlResult(entitiesType) {
             })($(a).text());
             $(a).attr("target", "_blank");
             $(tds[1]).append('<a id="' + encodeURIComponent($(a).text()) + '" name="' + entitiesType + '" class="mdpre" href="#advancedSearch.jsp?type=' + entitiesType + '&uri=' + encodeURIComponent($(a).text()) + '" style="text-decoration: none; color:#00B5AD; font-weight:bold"> (display) </a>');
+            $(tds[1]).append('<a id="' + encodeURIComponent($(a).text()) + '" name="' + entitiesType + '" class="mdpre" href="#advancedSearch.jsp?type=' + entitiesType + '&uri=' + encodeURIComponent($(a).text()) + '" style="text-decoration: none; color:#00B5AD; font-weight:bold"> (Visualize) </a>');
             // Removed: a loop used to re-render any cell whose *escaped*
             // text content contained the literal substring "<b>" by
             // calling .html($(tds[j]).text()). jQuery's .text() decodes
