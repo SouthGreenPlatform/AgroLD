@@ -7,6 +7,23 @@ var DEFAULT_PAGE_SIZE = 30; // limit number of results per page
 var sparqlEndpoint = SPAR_QL_ENDPOINT_URL;
 var holdMessage = '<center id="holdMessage"><img src="images/wait_animated.gif" alt="Please Wait!"/></center>';
 
+// Escapes HTML special characters so untrusted SPARQL/API values (titles,
+// entity names, descriptions, ...) can be interpolated into an HTML string
+// without being parsed as markup. Use this on every such value before it
+// goes into a string passed to .html()/.append(); safe to call on
+// non-strings (numbers, null/undefined).
+function escapeHtml(value) {
+    if (value === null || value === undefined) {
+        return "";
+    }
+    return String(value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
 // Matches the Django backend's default SPARQL_QUERY_TIMEOUT (seconds), used
 // for the quick "description" lookups the advanced-search detail modals run
 // directly against Virtuoso from the browser.
@@ -317,8 +334,8 @@ function displayPublications(json, targetId) {
             if (authors.length > maxAuthorsLength) {
                 authors = authors.substring(1, maxAuthorsLength) + ' ...';
             }
-            $("#" + targetId + " ol").append('<li id="paper' + i + '"><span>' + authors + ', " <b>' + json[i]["title"] + '</b> ", <i>' + json[i]["journalTitle"] + '</i>, ' + json[i]["pubYear"] + '</span></li>');
-            $("#" + targetId + " ol li#paper" + i).append('<br><span>Available at: <a href="' + urlv + '" target="_blank">' + urlv + '</a></span>');
+            $("#" + targetId + " ol").append('<li id="paper' + i + '"><span>' + escapeHtml(authors) + ', " <b>' + escapeHtml(json[i]["title"]) + '</b> ", <i>' + escapeHtml(json[i]["journalTitle"]) + '</i>, ' + escapeHtml(json[i]["pubYear"]) + '</span></li>');
+            $("#" + targetId + " ol li#paper" + i).append('<br><span>Available at: <a href="' + escapeHtml(urlv) + '" target="_blank">' + escapeHtml(urlv) + '</a></span>');
         }
     } else {
         $("#" + targetId).html("No publication found.");
@@ -338,10 +355,10 @@ function dispalyHeader(eltType, json) {
     var name = typeof elt["Name"] !== 'undefined' ? elt["Name"]["value"] : "";
     var description = typeof elt["Description"] !== 'undefined' ? elt["Description"]["value"] : "";
     //////////////////////////////////
-    htmlTitle.html('<b style="text-transform: uppercase" id="id">' + eltType + ' > ' + elt["Id"]["value"] + '</b>');
-    htmlSubTitle.html('<b> ' + (name !== null ? name.charAt(0).toUpperCase() + name.slice(1) : '') + '</b>');
+    htmlTitle.html('<b style="text-transform: uppercase" id="id">' + escapeHtml(eltType) + ' > ' + escapeHtml(elt["Id"]["value"]) + '</b>');
+    htmlSubTitle.html('<b> ' + escapeHtml(name !== null ? name.charAt(0).toUpperCase() + name.slice(1) : '') + '</b>');
     if (description !== "") {
-        htmlDescription.html('<br><big>' + description + '</big>');
+        htmlDescription.html('<br><big>' + escapeHtml(description) + '</big>');
     }
     graphicalInitialisation();
     htmlUri.html('<a href="' + elt["Uri"]["value"] + '"');
@@ -371,7 +388,7 @@ function simpleDataDisplay(data, tableId) {
         var row = $(tbody).children().last();
         var elt = data[i];
         for (j = 0; j < keys.length; j++) {
-            $(row).append('<td style="word-wrap:break-word;">' + JSON.stringify(elt[keys[j]]).replace(/,/gi, " , ") + "</td>");
+            $(row).append('<td style="word-wrap:break-word;">' + escapeHtml(JSON.stringify(elt[keys[j]]).replace(/,/gi, " , ")) + "</td>");
         }
     }
     $(table).DataTable();
@@ -405,11 +422,12 @@ function processHtmlResult(entitiesType) {
             $(a).after('<a href="' + encodeURI(visualExplorerLink) + '" target="_blank" style="text-decoration: none; color:#00B5AD; font-weight:bold"> (Visualize) </a>');
             $(a).attr("target", "_blank");
             $(tds[1]).append('<a id="' + encodeURIComponent($(a).text()) + '" name="' + entitiesType + '" class="mdpre" href="#advancedSearch.jsp?type=' + entitiesType + '&uri=' + encodeURIComponent($(a).text()) + '" style="text-decoration: none; color:#00B5AD; font-weight:bold"> (display) </a>');
-            for (j = 0; j < trs.length; j++) {
-                if ($(tds[j]).text().includes("<b>")) {
-                    $(tds[j]).html($(tds[j]).text());
-                }
-            }
+            // Removed: a loop used to re-render any cell whose *escaped*
+            // text content contained the literal substring "<b>" by
+            // calling .html($(tds[j]).text()). jQuery's .text() decodes
+            // HTML entities back to raw characters, so this round-trip
+            // re-parsed arbitrary SPARQL/API values as HTML, undoing any
+            // upstream escaping and allowing stored XSS.
         }
     }
     $(currentTable).addClass("complete");
