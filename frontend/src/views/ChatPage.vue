@@ -34,13 +34,20 @@ async function sendMessage() {
   store.loading = true
   store.startGenerationSequence()
   try {
+    // Prior turns, excluding the current user message just pushed above
+    // (sent separately as `message`) and local-only system/error
+    // messages, which aren't conversation roles the backend understands.
+    const history = store.messages
+      .slice(0, -1)
+      .filter((m) => m.role === 'user' || m.role === 'assistant')
+      .map((m) => ({ role: m.role, text: m.text }))
     const resp = await fetch(`${API_BASE_URL}/api/llm/`, {
       method: 'POST',
       // ngrok-skip-browser-warning: harmless against a normal backend, but
       // required when API_BASE_URL points at an ngrok tunnel (free tier),
       // which otherwise serves an HTML interstitial instead of real JSON.
       headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
-      body: JSON.stringify({ message: text })
+      body: JSON.stringify({ message: text, history })
     })
     if (!resp.ok) throw new Error(`${resp.status} ${resp.statusText}`)
     const data = await resp.json()

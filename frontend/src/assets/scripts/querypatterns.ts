@@ -264,7 +264,7 @@ OFFSET 0 # page number >= 0`,
     query: `PREFIX uniprot:<http://purl.uniprot.org/uniprot/>
 SELECT ?property ?hasValue ?isValueOf
 WHERE {
-  values (?q){(uniprot:Q9M384)}
+  values (?q){(uniprot:P0C127)}
   { ?q ?property ?hasValue }
   UNION
   { ?isValueOf ?property ?q }

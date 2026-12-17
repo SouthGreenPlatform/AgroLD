@@ -19,28 +19,33 @@ const variables = `
   const FACETED_URL = "${FACETED_URL}";
   const SPARQL_ENDPOINT = "${SPAR_QL_ENDPOINT_URL}";
   `;
-// Add plugins
-addPlugin("/scripts/URI.js");
-addPlugin("/sparql-editor-lib/yasr.bundled.min.js");
-addPlugin("/knetmaps/dist/js/knetmaps-lib.min.js");
-addPlugin("/scripts/lib.js", variables);
-addPlugin("/scripts/search.js");
-addPlugin("/knetmaps/dist/js/knetmaps.js");
-addPlugin("/scripts/knetmaps_adaptator.js");
-addPlugin("/scripts/jquery.dataTables.min.js");
-addPlugin("/scripts/advanced-search/gene.js");
-addPlugin("/scripts/advanced-search/ontology.js");
-addPlugin("/scripts/advanced-search/pathway.js");
-addPlugin("/scripts/advanced-search/protein.js");
-addPlugin("/scripts/advanced-search/qtl.js");
-setTimeout(() => {
+// Add plugins. These depend on each other (lib.js/search.js expect jQuery
+// and YASR to already be defined, the advanced-search/*.js files expect
+// lib.js/search.js, etc.), so load them in order and await each one
+// instead of firing them all at once -- a fixed setTimeout() to configure
+// YASR after "roughly enough time" would silently do nothing (or throw)
+// if a script hadn't finished loading yet by then.
+(async () => {
+  await addPlugin("/scripts/URI.js");
+  await addPlugin("/sparql-editor-lib/yasr.bundled.min.js");
   const DEFAULT_PAGE_SIZE = 30;
   const size1 = Math.round(DEFAULT_PAGE_SIZE / 3);
   const size2 = Math.round(DEFAULT_PAGE_SIZE * 2 / 3);
   YASR.plugins.table.defaults.datatable["pageLength"] = DEFAULT_PAGE_SIZE;
   YASR.plugins.table.defaults.datatable["lengthMenu"] = [[size1, size2, DEFAULT_PAGE_SIZE, -1], [size1, size2, DEFAULT_PAGE_SIZE, "All"]];
   YASR.plugins.table.defaults.fetchTitlesFromPreflabel = false;
-}, 500);
+  await addPlugin("/knetmaps/dist/js/knetmaps-lib.min.js");
+  await addPlugin("/scripts/lib.js", variables);
+  await addPlugin("/scripts/search.js");
+  await addPlugin("/knetmaps/dist/js/knetmaps.js");
+  await addPlugin("/scripts/knetmaps_adaptator.js");
+  await addPlugin("/scripts/jquery.dataTables.min.js");
+  await addPlugin("/scripts/advanced-search/gene.js");
+  await addPlugin("/scripts/advanced-search/ontology.js");
+  await addPlugin("/scripts/advanced-search/pathway.js");
+  await addPlugin("/scripts/advanced-search/protein.js");
+  await addPlugin("/scripts/advanced-search/qtl.js");
+})();
 
 </script>
 
