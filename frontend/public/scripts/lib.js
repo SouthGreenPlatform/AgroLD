@@ -361,7 +361,16 @@ function dispalyHeader(eltType, json) {
         htmlDescription.html('<br><big>' + escapeHtml(description) + '</big>');
     }
     graphicalInitialisation();
-    htmlUri.html('<a href="' + elt["Uri"]["value"] + '"');
+    var uriValue = elt["Uri"] !== undefined ? elt["Uri"]["value"] : "";
+    // Only build a clickable link for http(s) URIs; otherwise just show the
+    // value as text. Avoids both a broken/empty link (the previous markup
+    // never closed the <a> tag or gave it any text) and a javascript:/data:
+    // URI being made clickable.
+    if (/^https?:\/\//i.test(uriValue)) {
+        htmlUri.html('<a href="' + escapeHtml(uriValue) + '" target="_blank" rel="noopener">' + escapeHtml(uriValue) + '</a>');
+    } else {
+        htmlUri.text(uriValue);
+    }
     return true;
 }
 /**
