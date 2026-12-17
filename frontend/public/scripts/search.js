@@ -19,7 +19,7 @@ function drawResultTable(rows, entityType, keyword, page) {
     var previousBtnId = "previousPage" + numberOfTables;
     var nextBtnId = "nextPage" + numberOfTables;
     numberOfTables++;
-    addNavButtonsADVS(nbResults, page, previousBtnId, nextBtnId);
+    addNavButtonsADVS(nbResults, page, previousBtnId, nextBtnId, "as-result");
     // Bind click handlers directly instead of building an onclick="..."
     // attribute from string concatenation: keyword stays data here, so a
     // quote or backslash in it can't break out of (or inject into) the

@@ -267,6 +267,20 @@ function normalizeEndpoint(url: string) {
   return url.trim().replace(/\/+$/, '');
 }
 
+const usesDefaultEndpoint = computed(() => normalizeEndpoint(endpoint.value) === normalizeEndpoint(SPAR_QL_ENDPOINT_URL));
+
+// The Django proxy (used for the default AgroLD endpoint, see
+// executeSPARQL) always returns SPARQL-JSON -- it doesn't pass a format
+// through to Virtuoso. Restrict the selector to JSON in that case instead
+// of offering formats the request silently ignores.
+const availableFormats = computed(() => usesDefaultEndpoint.value ? formats.filter((f) => f.value === 'auto' || f.value === 'application/sparql-results+json') : formats);
+
+watch(usesDefaultEndpoint, (isDefault) => {
+  if (isDefault && !availableFormats.value.some((f) => f.value === format.value)) {
+    format.value = 'application/sparql-results+json';
+  }
+});
+
 async function executeSPARQL() {
   const endpointValue = endpoint.value.trim();
   const sparql = query.value.trim();
@@ -285,12 +299,12 @@ async function executeSPARQL() {
   // nginx, so no CORS involved) — it always returns native SPARQL-JSON.
   // Any other, user-supplied endpoint is fetched directly, same as before,
   // which works for endpoints that do enable CORS (e.g. Wikidata, DBpedia).
-  const usesDefaultEndpoint = normalizeEndpoint(endpointValue) === normalizeEndpoint(SPAR_QL_ENDPOINT_URL);
+  const isDefaultEndpoint = usesDefaultEndpoint.value;
 
   try {
     let data: unknown;
 
-    if (usesDefaultEndpoint) {
+    if (isDefaultEndpoint) {
       const response = await fetch(`${API_BASE_URL}/api/sparql/?query=${encodeURIComponent(sparql)}&timeout=${encodeURIComponent(timeout.value)}`, {
         headers: NGROK_SKIP_HEADER
       });
@@ -320,7 +334,7 @@ async function executeSPARQL() {
   } catch (err) {
     const message = getErrorMessage(err);
     jsonOutput.value = `// Execution error: ${escapeHtmlKeepQuotes(message)}`;
-    if (!usesDefaultEndpoint) {
+    if (!isDefaultEndpoint) {
       // Likely a CORS rejection against a third-party endpoint — offer the
       // old "open directly" escape hatch, which isn't subject to CORS.
       const requestFormat = format.value === 'auto' ? 'application/sparql-results+json' : format.value;
@@ -554,7 +568,7 @@ watch(
             <div class="option-box">
               <label for="format"><b>Results Format</b></label>
               <select id="format" v-model="format">
-                <option v-for="item in formats" :key="item.value" :value="item.value">{{ item.label }}</option>
+                <option v-for="item in availableFormats" :key="item.value" :value="item.value">{{ item.label }}</option>
               </select>
             </div>
           </div>
@@ -617,11 +631,6 @@ watch(
               </div>
             </div>
           </div>
-          <div class="pattern-links-card">
-            <p>Want more query patterns? Visit the dedicated page for a full catalog.</p>
-            <a class="yasrbtn secondary" href="/query-patterns">Query Patterns page</a>
-          </div>
-
           <div v-if="selectedPattern" class="pattern-params">
             <b style="font-size: 15px">Settings</b>
             <div v-if="selectedPattern.params.length" class="pattern-params-list">

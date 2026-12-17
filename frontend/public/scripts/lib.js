@@ -361,7 +361,16 @@ function dispalyHeader(eltType, json) {
         htmlDescription.html('<br><big>' + escapeHtml(description) + '</big>');
     }
     graphicalInitialisation();
-    htmlUri.html('<a href="' + elt["Uri"]["value"] + '"');
+    var uriValue = elt["Uri"] !== undefined ? elt["Uri"]["value"] : "";
+    // Only build a clickable link for http(s) URIs; otherwise just show the
+    // value as text. Avoids both a broken/empty link (the previous markup
+    // never closed the <a> tag or gave it any text) and a javascript:/data:
+    // URI being made clickable.
+    if (/^https?:\/\//i.test(uriValue)) {
+        htmlUri.html('<a href="' + escapeHtml(uriValue) + '" target="_blank" rel="noopener">' + escapeHtml(uriValue) + '</a>');
+    } else {
+        htmlUri.text(uriValue);
+    }
     return true;
 }
 /**
@@ -406,7 +415,10 @@ function processHtmlResult(entitiesType) {
         var ths = $(currentTable).find("th");
         var uriIdx = 0;
         for (i = 0; i < ths.length; i++) {
-            if ($(ths[i]).text() === "URI") {
+            // buildResultTable() labels the link column "URI" or "IRI"
+            // depending on the API response (e.g. pathways return "IRI",
+            // see backend/pathways/dao.py); recognize both.
+            if ($(ths[i]).text() === "URI" || $(ths[i]).text() === "IRI") {
                 uriIdx = i;
                 break;
             }
@@ -416,12 +428,29 @@ function processHtmlResult(entitiesType) {
         for (i = 0; i < trs.length; i++) {
             var tds = $(trs[i]).children("td");
             var a = $(tds[uriIdx]).find("a.uri");
-            sparqlLink = 'sparqleditor.jsp?query=PREFIX uri:<' + $(a).text() + '>\nSELECT ?property ?hasValue ?isValueOf\nWHERE {\n  { uri: ?property ?hasValue }\n  UNION\n  { ?isValueOf ?property uri:}\n}';
-            $(a).after('<a href="' + encodeURI(sparqlLink) + '" target="_blank" style="text-decoration: none; color:#00B5AD; font-weight:bold"> (in Sparql) </a>');
-            visualExplorerLink = 'agrold_explorer.jsp?iri=' + $(a).text();
-            $(a).after('<a href="' + encodeURI(visualExplorerLink) + '" target="_blank" style="text-decoration: none; color:#00B5AD; font-weight:bold"> (Visualize) </a>');
+            // sparqleditor.jsp / agrold_explorer.jsp don't exist in this
+            // app (nginx serves the SPA for any unknown path and the
+            // router's catch-all sends it to Home), so neither link ever
+            // reached its target. "(in Sparql)" now hands the query to
+            // /sparql-editor through the same localStorage handoff the
+            // chat page uses; "(Visualize)" now reuses the "(display)"
+            // mechanism below (same .mdpre click handler, which opens the
+            // modal including its own "View as graph" tab), now that the
+            // modal's ModalContext/SearchContext state bridge actually
+            // works.
+            (function (uri) {
+                var sparqlLinkBtn = $('<a href="#" style="text-decoration: none; color:#00B5AD; font-weight:bold"> (in Sparql) </a>');
+                sparqlLinkBtn.on("click", function (e) {
+                    e.preventDefault();
+                    var sparqlQuery = 'PREFIX uri:<' + uri + '>\nSELECT ?property ?hasValue ?isValueOf\nWHERE {\n  { uri: ?property ?hasValue }\n  UNION\n  { ?isValueOf ?property uri:}\n}';
+                    localStorage.setItem('sparql-query-from-chat', sparqlQuery);
+                    window.location.href = '/sparql-editor';
+                });
+                $(a).after(sparqlLinkBtn);
+            })($(a).text());
             $(a).attr("target", "_blank");
             $(tds[1]).append('<a id="' + encodeURIComponent($(a).text()) + '" name="' + entitiesType + '" class="mdpre" href="#advancedSearch.jsp?type=' + entitiesType + '&uri=' + encodeURIComponent($(a).text()) + '" style="text-decoration: none; color:#00B5AD; font-weight:bold"> (display) </a>');
+            $(tds[1]).append('<a id="' + encodeURIComponent($(a).text()) + '" name="' + entitiesType + '" class="mdpre" href="#advancedSearch.jsp?type=' + entitiesType + '&uri=' + encodeURIComponent($(a).text()) + '" style="text-decoration: none; color:#00B5AD; font-weight:bold"> (Visualize) </a>');
             // Removed: a loop used to re-render any cell whose *escaped*
             // text content contained the literal substring "<b>" by
             // calling .html($(tds[j]).text()). jQuery's .text() decodes
@@ -441,7 +470,7 @@ function processHtmlResult(entitiesType) {
  * @param {type} nextBtnId
  * @returns {undefined}
  */
-function addNavButtonsADVS(nbResults, currentPageo, previousBtnId, nextBtnId) {
+function addNavButtonsADVS(nbResults, currentPageo, previousBtnId, nextBtnId, targetId) {
     var nav = "";
     if (currentPageo > 0) {
         nav = '<button class="btn btn-secondary o-secondary" id="' + previousBtnId + '"><i class="fa fa-angle-left"></i>&nbsp;&nbsp; Previous page</button>';
@@ -449,7 +478,11 @@ function addNavButtonsADVS(nbResults, currentPageo, previousBtnId, nextBtnId) {
     if (DEFAULT_PAGE_SIZE === nbResults) {
         nav += ('<button class="btn btn-secondary o-secondary" id="' + nextBtnId + '" style="position: relative;right: 0px;">Next page &nbsp;&nbsp;<i class="fa fa-angle-right"></i></button>');
     }
-    $("body" + " .yasr_header").prepend(nav);
+    // ".yasr_header" was the old YASR widget's header; buildResultTable()'s
+    // flat-table renderer has no such element, so the previous/next
+    // buttons were silently dropped. Prepend them into the actual result
+    // container instead.
+    $("#" + targetId).prepend(nav);
 }
 /**
  * Gestion de la génération des boutons de pagination à l'intérieur du modal.

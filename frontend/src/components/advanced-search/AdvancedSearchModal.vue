@@ -1,17 +1,30 @@
 <script setup lang="js">
+import { onMounted, onUnmounted } from 'vue';
+
 var MODAL_OPEN = 0;
+
+// ModalContext is read/written both by this component and by the legacy
+// advanced-search/*.js scripts (gene.js, protein.js, ...), but was never
+// declared anywhere -- every access threw ReferenceError. <script setup>
+// doesn't expose its top-level bindings on window the way a classic
+// <script> would either, so invoke/WaitingModal/graphicalInitialisation
+// below are attached to window explicitly as well, for those same
+// legacy scripts to reach them (see the window.* assignments further
+// down).
+window.ModalContext = window.ModalContext || { uri: null, ACTIVE: null };
+
 /**
  * we close the modal
  */
-$('#result-modal').on('hidden.bs.modal', function () {
+function onModalHidden() {
   MODAL_OPEN = 0;
   for (var i in ModalContext.ACTIVE)
     if (ModalContext.ACTIVE.hasOwnProperty(i) && typeof ModalContext.ACTIVE[i] === 'number')
       ModalContext.ACTIVE[i] = 0;
+}
 
-});
 /* we read a result */
-$('body').on('click', '.mdpre', function (e) {
+function onDisplayClick(e) {
   console.log('####--- MODAL ---####');
   console.log('# -- Click event DISPLAY');
   /* keep the current page */
@@ -27,6 +40,20 @@ $('body').on('click', '.mdpre', function (e) {
   } else
     SearchContext.uri = decodeURIComponent(e.target.id);
   e.preventDefault();
+}
+
+// #result-modal is this component's own template: the selector found
+// nothing (and the handler was therefore never registered) when this ran
+// at <script setup> top-level, before Vue had mounted the template.
+// Register on mount, remove on unmount.
+onMounted(() => {
+  $('#result-modal').on('hidden.bs.modal', onModalHidden);
+  $('body').on('click', '.mdpre', onDisplayClick);
+});
+
+onUnmounted(() => {
+  $('#result-modal').off('hidden.bs.modal', onModalHidden);
+  $('body').off('click', '.mdpre', onDisplayClick);
 });
 
 function initModalContent(n) {
@@ -95,6 +122,13 @@ function graphicalInitialisation() {
   $('nav.advs').remove();
   $('.mnvi').html(tmp);
 }
+
+// lib.js's addNavButtons() generates onclick="invoke(...)" attributes, and
+// dispalyHeader() calls graphicalInitialisation() directly -- both expect
+// these as globals, which <script setup> doesn't provide on its own.
+window.invoke = invoke;
+window.WaitingModal = WaitingModal;
+window.graphicalInitialisation = graphicalInitialisation;
 </script>
 
 <template>

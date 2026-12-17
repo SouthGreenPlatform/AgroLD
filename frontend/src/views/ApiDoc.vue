@@ -1,16 +1,16 @@
 <script setup lang="js">
+import { onMounted, onUnmounted } from 'vue';
 import ArianThread from '@/components/shared/ArianThread.vue';
 import { API_BASE_URL } from '../assets/scripts/config';
 import { addPlugin } from '@/assets/scripts/utils';
 
 const API_JSON_URL = `${API_BASE_URL}/api/openapi.json`;
 
-// plugins added 
-addPlugin("/api-js/swagger-ui-bundle.js");
-addPlugin("/api-js/swagger-ui-standalone-preset.js");
+function banInjector() {
+  $("#inject-info").remove(); // remove swagger top banner
+}
 
-// swagger documentation api
-window.onload = function () {
+function initSwagger() {
   // Begin Swagger UI call region
   const ui = SwaggerUIBundle({
     dom_id: "#swagger-ui",
@@ -29,12 +29,22 @@ window.onload = function () {
 
   // End Swagger UI call region
   window.ui = ui;
-};
-
-function banInjector() {
-  $("#inject-info").remove(); // remove swagger top banner
 }
 
+// window.onload fires once per document load, not once per time this
+// component mounts: navigate away (e.g. to the chat launcher) and back,
+// and Swagger never re-initialized into the freshly-mounted #swagger-ui.
+// Initialize in onMounted instead, after the plugin scripts have actually
+// loaded (addPlugin's promise resolves on their load event).
+onMounted(async () => {
+  await addPlugin("/api-js/swagger-ui-bundle.js");
+  await addPlugin("/api-js/swagger-ui-standalone-preset.js");
+  initSwagger();
+});
+
+onUnmounted(() => {
+  delete window.ui;
+});
 </script>
 
 <template>
