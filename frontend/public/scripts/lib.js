@@ -415,7 +415,10 @@ function processHtmlResult(entitiesType) {
         var ths = $(currentTable).find("th");
         var uriIdx = 0;
         for (i = 0; i < ths.length; i++) {
-            if ($(ths[i]).text() === "URI") {
+            // buildResultTable() labels the link column "URI" or "IRI"
+            // depending on the API response (e.g. pathways return "IRI",
+            // see backend/pathways/dao.py); recognize both.
+            if ($(ths[i]).text() === "URI" || $(ths[i]).text() === "IRI") {
                 uriIdx = i;
                 break;
             }
