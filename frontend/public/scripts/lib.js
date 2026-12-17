@@ -468,7 +468,7 @@ function processHtmlResult(entitiesType) {
  * @param {type} nextBtnId
  * @returns {undefined}
  */
-function addNavButtonsADVS(nbResults, currentPageo, previousBtnId, nextBtnId) {
+function addNavButtonsADVS(nbResults, currentPageo, previousBtnId, nextBtnId, targetId) {
     var nav = "";
     if (currentPageo > 0) {
         nav = '<button class="btn btn-secondary o-secondary" id="' + previousBtnId + '"><i class="fa fa-angle-left"></i>&nbsp;&nbsp; Previous page</button>';
@@ -476,7 +476,11 @@ function addNavButtonsADVS(nbResults, currentPageo, previousBtnId, nextBtnId) {
     if (DEFAULT_PAGE_SIZE === nbResults) {
         nav += ('<button class="btn btn-secondary o-secondary" id="' + nextBtnId + '" style="position: relative;right: 0px;">Next page &nbsp;&nbsp;<i class="fa fa-angle-right"></i></button>');
     }
-    $("body" + " .yasr_header").prepend(nav);
+    // ".yasr_header" was the old YASR widget's header; buildResultTable()'s
+    // flat-table renderer has no such element, so the previous/next
+    // buttons were silently dropped. Prepend them into the actual result
+    // container instead.
+    $("#" + targetId).prepend(nav);
 }
 /**
  * Gestion de la génération des boutons de pagination à l'intérieur du modal.
