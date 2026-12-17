@@ -84,14 +84,15 @@ spec:
 
 ---
 
-apiVersion: v1
-kind: Secret
-metadata:
-  name: ghcr-secret
-  namespace: agrold
-  annotations:
-    "argocd.argoproj.io/sync-options": "Replace=true"
-type: kubernetes.io/dockerconfigjson
-data:
-  .dockerconfigjson: >-
-    eyJhdXRocyI6eyJnaGNyLmlvIjp7InVzZXJuYW1lIjoiQmlsbEdhdGVzOTgiLCJwYXNzd29yZCI6ImdocF9xdVVINE1lWEZqTFY4amZiZ0doV2puaHhqT01vZjkwd1ZVdEkiLCJlbWFpbCI6ImJpbGxoYXBwaUBnbWFpbC5jb20iLCJhdXRoIjoiUW1sc2JFZGhkR1Z6T1RnNloyaHdYM0YxVlVnMFRXVllSbXBNVmpocVptSm5SMmhYYW01b2VHcFBUVzltT1RCM1ZsVjBTUT09In19fQ==
+# NOTE: the ghcr-secret Secret used to be committed here as a literal
+# base64-encoded .dockerconfigjson containing a real GitHub personal access
+# token. Revocation of that token has been requested from its owner but was
+# not confirmed at the time of this commit (see CLAUDE.md, dette technique
+# #11). Do not recreate a Secret manifest with a literal credential in Git
+# history again. Provision ghcr-secret out of band instead, e.g.:
+#   kubectl create secret docker-registry ghcr-secret \
+#     --namespace agrold \
+#     --docker-server=ghcr.io \
+#     --docker-username=<service-account> \
+#     --docker-password=<token-with-packages:read-scope-only>
+# or via a secret manager (Sealed Secrets, External Secrets, Vault, ...).
