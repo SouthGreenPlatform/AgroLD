@@ -88,7 +88,7 @@ function buildResultTable(rows, targetId) {
     var table = $('<table class="resultsTable table table-striped"></table>');
     var thead = $("<thead><tr></tr></thead>");
     keys.forEach(function (key) {
-        thead.find("tr").append("<th>" + key + "</th>");
+        thead.find("tr").append("<th>" + escapeHtml(key) + "</th>");
     });
     table.append(thead);
     var tbody = $("<tbody></tbody>");
@@ -97,9 +97,9 @@ function buildResultTable(rows, targetId) {
         keys.forEach(function (key) {
             var value = row[key];
             if ((key === "URI" || key === "IRI") && value) {
-                tr.append('<td><a class="uri" href="' + value + '" target="_blank" rel="noopener">' + value + "</a></td>");
+                tr.append('<td><a class="uri" href="' + escapeHtml(value) + '" target="_blank" rel="noopener">' + escapeHtml(value) + "</a></td>");
             } else {
-                tr.append("<td>" + (value !== null && value !== undefined ? value : "") + "</td>");
+                tr.append("<td>" + escapeHtml(value !== null && value !== undefined ? value : "") + "</td>");
             }
         });
         tbody.append(tr);
