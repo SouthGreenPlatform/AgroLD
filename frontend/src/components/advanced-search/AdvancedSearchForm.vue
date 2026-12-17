@@ -1,7 +1,13 @@
 <script setup lang="ts">
 $(document).ready(function (e) {
 
-  var SearchContext = {
+  // AdvancedSearchModal.vue reads/writes this as a bare global
+  // (SearchContext.type, SearchContext.uri); declaring it with `var`
+  // alone keeps it private to this $(document).ready() closure, which is
+  // exactly what made the modal's "display" action throw. Keep the local
+  // binding (so the rest of this closure doesn't need to change) but
+  // point it at the same object as window.SearchContext.
+  var SearchContext = window.SearchContext = {
     type: null,
     uri: null,
     keyword: null,
