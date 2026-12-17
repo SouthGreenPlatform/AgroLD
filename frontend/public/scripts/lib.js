@@ -428,10 +428,25 @@ function processHtmlResult(entitiesType) {
         for (i = 0; i < trs.length; i++) {
             var tds = $(trs[i]).children("td");
             var a = $(tds[uriIdx]).find("a.uri");
-            sparqlLink = 'sparqleditor.jsp?query=PREFIX uri:<' + $(a).text() + '>\nSELECT ?property ?hasValue ?isValueOf\nWHERE {\n  { uri: ?property ?hasValue }\n  UNION\n  { ?isValueOf ?property uri:}\n}';
-            $(a).after('<a href="' + encodeURI(sparqlLink) + '" target="_blank" style="text-decoration: none; color:#00B5AD; font-weight:bold"> (in Sparql) </a>');
-            visualExplorerLink = 'agrold_explorer.jsp?iri=' + $(a).text();
-            $(a).after('<a href="' + encodeURI(visualExplorerLink) + '" target="_blank" style="text-decoration: none; color:#00B5AD; font-weight:bold"> (Visualize) </a>');
+            // sparqleditor.jsp / agrold_explorer.jsp don't exist in this
+            // app (nginx serves the SPA for any unknown path and the
+            // router's catch-all sends it to Home), so neither link ever
+            // reached its target. "(in Sparql)" now hands the query to
+            // /sparql-editor through the same localStorage handoff the
+            // chat page uses; "(Visualize)" is left to the modal's own
+            // "View as graph" tab (reached via the "(display)" link
+            // below) until that modal's state bridge is fixed (see
+            // CLAUDE.md dette technique).
+            (function (uri) {
+                var sparqlLinkBtn = $('<a href="#" style="text-decoration: none; color:#00B5AD; font-weight:bold"> (in Sparql) </a>');
+                sparqlLinkBtn.on("click", function (e) {
+                    e.preventDefault();
+                    var sparqlQuery = 'PREFIX uri:<' + uri + '>\nSELECT ?property ?hasValue ?isValueOf\nWHERE {\n  { uri: ?property ?hasValue }\n  UNION\n  { ?isValueOf ?property uri:}\n}';
+                    localStorage.setItem('sparql-query-from-chat', sparqlQuery);
+                    window.location.href = '/sparql-editor';
+                });
+                $(a).after(sparqlLinkBtn);
+            })($(a).text());
             $(a).attr("target", "_blank");
             $(tds[1]).append('<a id="' + encodeURIComponent($(a).text()) + '" name="' + entitiesType + '" class="mdpre" href="#advancedSearch.jsp?type=' + entitiesType + '&uri=' + encodeURIComponent($(a).text()) + '" style="text-decoration: none; color:#00B5AD; font-weight:bold"> (display) </a>');
             // Removed: a loop used to re-render any cell whose *escaped*
