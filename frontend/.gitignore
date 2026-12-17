@@ -9,7 +9,10 @@ lerna-debug.log*
 
 node_modules
 .DS_Store
-dist
+# Anchored to the repo root: only ignores the regenerable Vite build output,
+# not vendored dist/ bundles committed under src/assets/knetmaps/ and
+# public/knetmaps/ (third-party library builds, not build artifacts).
+/dist
 dist-ssr
 coverage
 *.local
