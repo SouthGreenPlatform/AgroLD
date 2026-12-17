@@ -192,11 +192,32 @@ lu via `python-dotenv` dans `config/settings.py`).
    Vérifié par des tests (`core/tests.py`) et par des requêtes réelles
    contre le serveur de dev (tentative d'injection sur `geneUri` → 400,
    `chromosomeStart` non numérique → 400).
+   **Suivi d'une revue Copilot (2026-12-17), deux correctifs
+   supplémentaires** : (a) `validate_token` utilisait `re.match` — `$` dans
+   ce pattern matche aussi juste avant un `\n` final, donc `"id\n"`
+   passait la validation et le `\n` brut atterrissait dans le SPARQL
+   généré ; passé en `fullmatch`. (b) `validate_token` autorise `.`, qui
+   reste un joker regex une fois le token inséré dans un `REGEX(...)` —
+   un `onto_id`/`term_id` contenant un point pouvait donc matcher plus
+   large que prévu (`"P0.127"` validé matchait aussi `"P0C127"`). Nouveau
+   helper `token_as_regex()` qui échappe le point ; composé avec
+   `escape_literal()` partout où un id est inséré dans un motif `REGEX`
+   par suffixe (`proteins.get_proteins_id_associated_with_onto_id`,
+   `qtls.get_qtl_id_associated_with_onto_id`,
+   `ontologies.get_onto_term_by_id`/`get_ancestor_by_id`/
+   `get_descendants_by_id`). Les 4 lookups par id à correspondance exacte
+   (`genes.get_genes_by_pathway_id`, `genes.get_gene_labels`,
+   `genes.get_publications_of_gene_by_id`, `proteins.get_protein_labels`)
+   n'utilisent plus `REGEX` du tout : remplacés par une égalité de chaîne
+   (`FILTER(STR(?id) = "...")`), qui élimine le problème à la racine pour
+   ces cas-là plutôt que de le contourner.
    **Limite restante** : `chromosome_num`/`graph_local_name` passent par
    `validate_token`, donc par une allow-list — pas une preuve formelle
    d'absence de contournement dans un contexte SPARQL non anticipé par ces
-   3 helpers ; toute nouvelle interpolation ajoutée à un `dao.py` doit
-   explicitement choisir l'un des trois avant d'aller en f-string.
+   helpers ; toute nouvelle interpolation ajoutée à un `dao.py` doit
+   explicitement choisir le bon helper (`validate_token`/`validate_iri`/
+   `escape_literal`, plus `token_as_regex` si la valeur finit dans un
+   motif `REGEX`) avant d'aller en f-string.
 2. **✅ Corrigé (2026-12-17) — Proxy SPARQL ouvert.** `graphs/views.py:
    sparql_proxy` passe maintenant par
    `core/sparql_client.py:is_read_only_query` avant d'envoyer la requête à

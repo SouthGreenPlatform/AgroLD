@@ -5,7 +5,13 @@ config/settings.py), so django.test.TestCase fails at setup."""
 from django.test import SimpleTestCase
 
 from core.sparql_client import is_read_only_query
-from core.sparql_safety import SparqlInputError, escape_literal, validate_iri, validate_token
+from core.sparql_safety import (
+    SparqlInputError,
+    escape_literal,
+    token_as_regex,
+    validate_iri,
+    validate_token,
+)
 
 
 class ValidateTokenTests(SimpleTestCase):
@@ -17,6 +23,33 @@ class ValidateTokenTests(SimpleTestCase):
         for value in ['"; DROP GRAPH <g> ; "', "a> } ; INSERT { <x", "a b", "", "a\nb"]:
             with self.assertRaises(SparqlInputError):
                 validate_token(value)
+
+    def test_rejects_trailing_newline(self):
+        # Python's `$` matches just before a trailing "\n", so a naive
+        # re.match("...$") would let "GO:0003824\n" through; fullmatch
+        # must not.
+        with self.assertRaises(SparqlInputError):
+            validate_token("GO:0003824\n")
+
+
+class TokenAsRegexTests(SimpleTestCase):
+    def test_escapes_dot_so_it_is_not_a_wildcard(self):
+        # validate_token's charset allows '.', but unescaped it's a regex
+        # wildcard: "P0.127" must not become a pattern that also matches
+        # "P0C127".
+        import re as _re
+
+        pattern = token_as_regex("P0.127")
+        self.assertIsNone(_re.fullmatch(pattern, "P0C127"))
+        self.assertIsNotNone(_re.fullmatch(pattern, "P0.127"))
+
+    def test_round_trips_through_escape_literal_for_sparql_embedding(self):
+        # dao.py composes escape_literal(token_as_regex(value)) before
+        # embedding the result as a SPARQL string literal (so the
+        # backslash added by token_as_regex survives the literal's own
+        # escaping) — simulate that round trip at the Python-string level.
+        pattern = escape_literal(token_as_regex("GO.0003824") + "$")
+        self.assertEqual(pattern, "GO\\\\.0003824$")
 
 
 class ValidateIriTests(SimpleTestCase):

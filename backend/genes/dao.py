@@ -52,7 +52,7 @@ def get_genes_by_pathway_id(pathway_id: str, page: int, page_size: int) -> list[
         "WHERE {\n"
         "    ?gene vocab:is_agent_in ?pathway.\n"
         "    BIND(REPLACE(str(?pathway), '^.*(#|/)', \"\") AS ?pathwayId) .\n"
-        f"    FILTER REGEX(STR(?pathwayId), \"^{pathway_id}$\")"
+        f"    FILTER(STR(?pathwayId) = \"{pathway_id}\")"
         "    ?gene rdfs:label ?gene_name.\n"
         "    ?gene vocab:taxon ?taxon.\n"
         "    BIND(REPLACE(str(?gene), '^.*(#|/)', \"\") AS ?geneId) .\n"
@@ -154,7 +154,7 @@ def get_gene_labels(gene_id: str) -> set[str]:
         "    ?gene rdfs:label ?label.\n"
         f"{types_union('?gene', TYPE_URIS)}"
         "    BIND(REPLACE(str(?gene), '^.*(#|/)', \"\") AS ?id) .\n"
-        f"    FILTER REGEX(STR(?id), \"^{gene_id}$\")\n"
+        f"    FILTER(STR(?id) = \"{gene_id}\")\n"
         "}"
     )
     rows = execute_select(query)
@@ -182,7 +182,7 @@ def get_publications_of_gene_by_id(gene_id: str, page: int, page_size: int) -> l
         "	<http://purl.org/dc/terms/references> ?publication.\n"
         f"{types_union('?gene', TYPE_URIS)}"
         "    BIND(REPLACE(str(?gene), '^.*(#|/)', \"\") AS ?geneId) .\n"
-        f"    FILTER regex(str(?geneId), '^{gene_id}$') .\n"
+        f"    FILTER(str(?geneId) = '{gene_id}') .\n"
         "}\n"
         "}"
     )

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from core.external_services import get_onto_terms_associated_with_gene_gramene
 from core.sparql_client import add_limit_offset, execute_select
-from core.sparql_safety import escape_literal, validate_token
+from core.sparql_safety import escape_literal, token_as_regex, validate_token
 
 # Named graph holding ontology term definitions in AgroLD. The legacy Java
 # DAO scoped these queries to 7 separate per-ontology graphs
@@ -79,6 +79,7 @@ def get_id_by_onto_term(onto_term: str, page: int, page_size: int) -> list[dict]
 
 def get_onto_term_by_id(term_id: str, page: int, page_size: int) -> list[dict]:
     term_id = validate_token(term_id, field="id")
+    term_pattern = escape_literal(token_as_regex(term_id.replace(":", "_")) + "$")
     query = (
         "PREFIX rdfs:<http://www.w3.org/2000/01/rdf-schema#>\n"
         "PREFIX owl: <http://www.w3.org/2002/07/owl#>\n"
@@ -90,7 +91,7 @@ def get_onto_term_by_id(term_id: str, page: int, page_size: int) -> list[dict]:
         "  WHERE\n"
         "  {\n"
         "   ?subject rdfs:subClassOf ?o.\n"
-        f"   FILTER REGEX(STR(?subject), CONCAT(REPLACE(\"{term_id}\", \":\", \"_\"), \"$\"))\n"
+        f"   FILTER REGEX(STR(?subject), \"{term_pattern}\")\n"
         "  } LIMIT 1\n"
         " }\n"
         " ?subject rdfs:label ?OntoTerm .\n"
@@ -103,6 +104,7 @@ def get_onto_term_by_id(term_id: str, page: int, page_size: int) -> list[dict]:
 def get_ancestor_by_id(term_id: str, level: int, page: int, page_size: int) -> list[dict]:
     """N-level ancestors (rdfs:subClassOf chain) of an ontology term."""
     term_id = validate_token(term_id, field="id")
+    term_pattern = escape_literal(token_as_regex(term_id.replace(":", "_")) + "$")
     i = 1
     pattern = ""
     while i < level:
@@ -127,7 +129,7 @@ def get_ancestor_by_id(term_id: str, level: int, page: int, page_size: int) -> l
         "    WHERE\n"
         "    {\n"
         "    	?subject rdfs:subClassOf ?o.          	\n"
-        f"  		FILTER REGEX(STR(?subject), CONCAT(REPLACE(\"{term_id}\", \":\", \"_\"), \"$\"))\n"
+        f"  		FILTER REGEX(STR(?subject), \"{term_pattern}\")\n"
         "    } LIMIT 1\n"
         "  }\n"
         "    ?subject rdfs:subClassOf ?ancestor1.\n"
@@ -143,6 +145,7 @@ def get_ancestor_by_id(term_id: str, level: int, page: int, page_size: int) -> l
 def get_descendants_by_id(term_id: str, level: int, page: int, page_size: int) -> list[dict]:
     """N-level descendants (rdfs:subClassOf chain) of an ontology term."""
     term_id = validate_token(term_id, field="id")
+    term_pattern = escape_literal(token_as_regex(term_id.replace(":", "_")) + "$")
     i = 1
     pattern = ""
     while i < level:
@@ -164,7 +167,7 @@ def get_descendants_by_id(term_id: str, level: int, page: int, page_size: int) -
         "    WHERE\n"
         "    {\n"
         "    	?subject a owl:Class . \n"
-        f"  		FILTER REGEX(STR(?subject), CONCAT(REPLACE(\"{term_id}\", \":\", \"_\"), \"$\"))\n"
+        f"  		FILTER REGEX(STR(?subject), \"{term_pattern}\")\n"
         "    } LIMIT 1\n"
         "  }\n"
         "    ?descendent1 rdfs:subClassOf ?subject.\n"
