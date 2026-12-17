@@ -631,11 +631,6 @@ watch(
               </div>
             </div>
           </div>
-          <div class="pattern-links-card">
-            <p>Want more query patterns? Visit the dedicated page for a full catalog.</p>
-            <a class="yasrbtn secondary" href="/query-patterns">Query Patterns page</a>
-          </div>
-
           <div v-if="selectedPattern" class="pattern-params">
             <b style="font-size: 15px">Settings</b>
             <div v-if="selectedPattern.params.length" class="pattern-params-list">
