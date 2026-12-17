@@ -1,0 +1,269 @@
+# AgroLD — guide technique
+
+AgroLD est une plateforme de graphe de connaissances RDF (génomique des
+plantes : gènes, protéines, QTLs, pathways, termes d'ontologie) interrogée
+via SPARQL contre un triplestore Virtuoso. Instance de production :
+https://agrold.southgreen.fr/. Ce backend Django/DRF réécrit en Python le
+backend Java/JSP historique (`agrold.webservices.*`) ; les DAO gardent
+volontairement la même forme SPARQL que l'original, souvent avec des
+commentaires signalant les écarts et corrections.
+
+## Stack technique
+
+**Backend** (`backend/`, le seul code applicatif présent) :
+- Python 3.11, Django 4.2 LTS + Django REST Framework 3.14 (voir
+  `backend/requirements.txt` pour toutes les bornes de version). Django 4.2
+  est **hors support sécurité depuis avril 2026** (release notes : au moins
+  3 ans de correctifs après sa sortie du 3 avril 2023) — nous sommes le
+  14/12/2026, donc ce n'est plus une échéance à venir. Voir *Dette
+  technique* pour le détail des CVE concernées.
+- `drf-spectacular` pour le schéma OpenAPI (`/api/openapi.json`),
+  `django-cors-headers`, `SPARQLWrapper` pour l'accès SPARQL, `requests` pour
+  les intégrations externes, `gunicorn` en prod, `python-dotenv` pour charger
+  `.env`.
+- Pas de base de données relationnelle : `DATABASES = {}` dans
+  `config/settings.py`. ORM, admin et auth Django ne sont pas utilisés —
+  Django sert uniquement de couche HTTP/routage au-dessus de SPARQL.
+  Conséquence pour les tests : `django.test.TestCase` échoue
+  (`ImproperlyConfigured: settings.DATABASES is improperly configured`,
+  vérifié) car il tente d'ouvrir une transaction de test ; toute suite de
+  tests doit utiliser `django.test.SimpleTestCase` (ou mocker
+  `core.sparql_client.execute_select`) à la place.
+- Aucun test (`find . -iname '*test*'` ne retourne rien), aucun lockfile
+  (`requirements.txt` seul, pas de venv committé).
+
+**Frontend** — **dans un dépôt séparé**, pas dans `frontend/` (qui ne
+contient qu'un `.gitkeep` ici) :
+https://github.com/SouthGreenPlatform/agrold-new-frontend. Vérifié via
+l'API GitHub (`gh api .../contents`, `.../git/trees`) :
+- Vue 3.5 + Vite 6 + TypeScript + Vue Router 4 + Pinia, ESLint/oxlint +
+  Prettier, npm (`package-lock.json` présent).
+- Plusieurs branches, d'activité très inégale : `main` et `dev` sont figées
+  depuis 2025 (dernier commit `main` : 2025-06-09). `Small-fixes` est à
+  2026-05-20, `pierre-27-05-26` à 2026-05-27. **`SparQL-LLM`** est la
+  branche la plus récemment poussée (2026-10-22, le même jour que le
+  commit "initial commit, version 1.0" de ce backend), contient déjà
+  `src/views/ChatPage.vue`, `src/components/advanced-search/`,
+  `src/views/SparqlEditor.vue` — **confirmé par l'utilisateur (2026-12-15)
+  comme branche de travail active**, malgré le statut de branche par
+  défaut GitHub de `main`, qui est obsolète.
+
+## Architecture & flux de données
+
+Chaque app Django (`genes`, `proteins`, `qtls`, `pathways`, `ontologies`,
+`graphs`) suit le même pattern à trois couches :
+
+```
+urls.py  →  views.py (@api_view DRF, lit les query params)  →  dao.py (construit le SPARQL, exécute, aplatit)
+```
+
+- `core/sparql_client.py` est le point d'entrée unique vers Virtuoso :
+  `execute_select`/`execute_select_raw` exécutent une requête via
+  `SPARQLWrapper`, avec un double timeout (timeout socket client +
+  paramètre `timeout` natif Virtuoso en ms, pour que Virtuoso abandonne
+  l'exécution lui-même). `flatten_bindings` aplatit le JSON SPARQL-Results
+  en `list[dict]`. Helpers partagés : `add_limit_offset` (pagination SPARQL),
+  `types_union` (filtre multi-`rdf:type`), `keyword_search` (recherche
+  plein texte Virtuoso via `bif:contains`).
+- Les requêtes SPARQL sont construites par **concaténation/f-string** dans
+  chaque `dao.py` : pas de requêtes paramétrées, pas d'échappement des
+  valeurs utilisateur avant insertion dans le texte SPARQL (voir
+  *Dette technique* ci-dessous — c'est le point le plus important à
+  connaître avant de toucher à un DAO).
+- Pagination : convention héritée de l'app Java, `page` (numéro de page,
+  défaut 0) et `pageSize` (défaut 10) — gérée par `core/pagination.py`, pas
+  par le paginator DRF standard (`DEFAULT_PAGINATION_CLASS = None`).
+- Proxy SPARQL ouvert : `GET /api/sparql/?query=<SPARQL>&timeout=<ms>`
+  (`graphs/views.py:sparql_proxy`) exécute **telle quelle** une requête
+  SPARQL fournie par le client contre Virtuoso, sans authentification ni
+  restriction au type `SELECT`. Volontaire (parité avec l'API Java
+  d'origine, qui était déjà entièrement ouverte), mais à garder en tête.
+- `POST /api/llm/` est la seule fonctionnalité sans équivalent legacy :
+  `llm/services.py` choisit un provider (`anthropic`/`openai`/`none` via
+  `LLM_PROVIDER`), détecte une entité AgroLD dans le message (URI littérale,
+  ou recherche mot-clé via `keyword_search`), récupère sa Concise Bounded
+  Description (`graphs.dao.get_iri_description`) pour enrichir le prompt
+  système, puis appelle l'API REST du provider directement avec `requests`
+  (pas de SDK officiel). Cet endpoint n'a ni auth ni throttling DRF
+  (`DEFAULT_THROTTLE_CLASSES` absent) : n'importe qui peut consommer
+  `LLM_API_KEY` sans limite. Le champ `history[].role` vient du client sans
+  validation — côté `_generate_openai`, un appelant peut donc injecter un
+  message `role: "system"` dans la conversation envoyée au provider.
+- Pas d'authentification nulle part (`DEFAULT_AUTHENTICATION_CLASSES = []`,
+  `AllowAny` partout) et CORS ouvert par défaut
+  (`CORS_ALLOW_ALL_ORIGINS=true`) : l'API ne sert que des données publiques
+  en lecture seule, même surface que l'app d'origine.
+- **Le frontend ne passe pas entièrement par ce backend.** Son
+  `.env.example` (branche `SparQL-LLM`) définit `VITE_API_BASE_URL` (cette
+  API Django, défaut `http://localhost:8000`) mais aussi
+  `VITE_SPARQL_ENDPOINT_URL` : le SPARQL Editor et les mini-descriptions
+  des modales d'Advanced Search interrogent **directement** Virtuoso
+  depuis le navigateur, en contournant `/api/sparql/` et
+  `/api/describe/`. `VITE_FACETED_URL`/`VITE_REL_FINDER_URL` pointent vers
+  les mêmes outils externes que `FACETED_SEARCH_URL`/`RF_LINK` côté Django
+  — ces deux variables backend ne servent qu'à les republier sur `/api/`
+  pour que le frontend les lise une fois, elles ne sont pas appelées par
+  Django lui-même.
+- Erreurs : `core/exceptions.py` convertit toute `SparqlQueryError` en
+  réponse `502`, le reste passe par le handler DRF par défaut.
+
+## Commandes clés
+
+Pas de venv committé ; installer les dépendances avant toute exécution :
+
+```bash
+cd backend
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env   # puis ajuster SPARQL_ENDPOINT etc.
+python manage.py runserver
+```
+
+Toutes les commandes ci-dessous ont été exécutées pour cette analyse (venv
+jetable, `backend/.env` copié depuis `.env.example`) :
+- `python manage.py check` → `System check identified no issues`.
+- `python manage.py runserver` démarre et `GET /api/` répond bien le JSON
+  d'index décrit dans `core/views.py` — **et atteint réellement l'endpoint
+  Virtuoso de prod** dès qu'une route interroge SPARQL (`SPARQL_ENDPOINT`
+  par défaut pointe sur `sparql.southgreen.fr`, pas un mock local) : sans
+  `.env` pointant vers une instance de test, lancer le serveur en local
+  interroge déjà la production.
+- **Pas de `migrate`** : `DATABASES = {}`, il n'y a pas de migrations à
+  appliquer.
+- **Tests** : aucun test n'existe ; `python manage.py test` ne trouvera
+  rien. Voir *Stack technique* pour la contrainte `SimpleTestCase` à
+  respecter en écrivant les premiers tests.
+- **Build prod** : `backend/Dockerfile` (Python 3.11-slim → `collectstatic`
+  → `gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3`).
+  Pas de `docker-compose.yml` dans le dépôt.
+- **Frontend** (dépôt séparé, cf. *Stack technique* — cloner
+  `agrold-new-frontend` à côté, pas dans `frontend/` ici) :
+  ```bash
+  git clone -b SparQL-LLM https://github.com/SouthGreenPlatform/agrold-new-frontend
+  cd agrold-new-frontend
+  npm install
+  cp .env.example .env   # VITE_API_BASE_URL=http://localhost:8000 pour pointer sur le backend local
+  npm run dev             # Vite, port 5173 par défaut
+  npm run build            # prod
+  npm run lint             # oxlint + eslint
+  ```
+  `SparQL-LLM` est la branche de travail active (confirmé par
+  l'utilisateur, cf. *Stack technique*) ; `main` est obsolète.
+
+## Configuration & variables d'environnement
+
+Fichier de référence : `backend/.env.example` (à copier en `backend/.env`,
+lu via `python-dotenv` dans `config/settings.py`).
+
+| Variable | Rôle |
+|---|---|
+| `DJANGO_SECRET_KEY` | Clé secrète Django. Défaut `"insecure-dev-key-change-me"` si absente — **à définir en prod**, sinon fallback non sécurisé silencieux. |
+| `DJANGO_DEBUG` | `true`/`false`. |
+| `DJANGO_ALLOWED_HOSTS` | Liste séparée par virgules, défaut `*`. |
+| `SPARQL_ENDPOINT` | Endpoint Virtuoso interrogé par `core/sparql_client.py`. Défaut `https://sparql.southgreen.fr/sparql/`. |
+| `FACETED_SEARCH_URL` | URL de recherche à facettes, exposée telle quelle par `/api/` (`core/views.py`). |
+| `RF_LINK` | URL du Relation Finder, idem. |
+| `AGROLD_INSTANCE` | Libellé d'instance, affiché sur `/api/`. |
+| `API_VERSION` | Version affichée (API racine + schéma OpenAPI). |
+| `SPARQL_QUERY_TIMEOUT` | Timeout par défaut (secondes) des requêtes SPARQL. |
+| `EUROPEPMC_SERVICE_URL`, `GRAMENE_GENES_URL` | Intégrations externes (`core/external_services.py`). |
+| `CORS_ALLOWED_ORIGINS`, `CORS_ALLOW_ALL_ORIGINS` | CORS ; allow-all par défaut (API publique en lecture seule, cf. ci-dessus). |
+| `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` | Provider du chat SPARQL (`anthropic`/`openai`/`none`), clé API, modèle. |
+
+## Dette technique / points d'attention
+
+1. **✅ Corrigé (2026-12-17) — Injection SPARQL systémique.** Toutes les
+   valeurs client interpolées dans une requête SPARQL passent désormais par
+   `backend/core/sparql_safety.py` avant assemblage :
+   `validate_token` (allow-list stricte, pour les identifiants insérés hors
+   guillemets — IRI suffixes, `PREFIX`, motifs `REGEX`), `validate_iri`
+   (rejette les caractères qui referment un `<...>`, pour les IRI complètes
+   fournies par le client comme `geneUri`) et `escape_literal` (échappe
+   `\`/`"`/`'`, pour le texte libre inséré dans un littéral `"..."`, ex.
+   recherche par mot-clé). Une valeur rejetée lève `SparqlInputError`,
+   convertie en **400 JSON** par `core/exceptions.py` (pas un 500). Appliqué
+   à tous les points d'interpolation identifiés : chaque `dao.py`
+   (`genes`, `proteins`, `qtls`, `pathways`, `ontologies`, `graphs`) et le
+   helper partagé `core/sparql_client.py:keyword_search`. Les lookups par id
+   qui filtraient par `REGEX` non ancré (`genes.get_gene_labels`,
+   `proteins.get_protein_labels`, `genes.get_publications_of_gene_by_id`,
+   `genes.get_genes_by_pathway_id`) sont au passage ancrés (`^...$`), ce qui
+   corrige aussi l'ancien point "sous-chaîne matche à tort" (ex-point 5).
+   Vérifié par des tests (`core/tests.py`) et par des requêtes réelles
+   contre le serveur de dev (tentative d'injection sur `geneUri` → 400,
+   `chromosomeStart` non numérique → 400).
+   **Limite restante** : `chromosome_num`/`graph_local_name` passent par
+   `validate_token`, donc par une allow-list — pas une preuve formelle
+   d'absence de contournement dans un contexte SPARQL non anticipé par ces
+   3 helpers ; toute nouvelle interpolation ajoutée à un `dao.py` doit
+   explicitement choisir l'un des trois avant d'aller en f-string.
+2. **✅ Corrigé (2026-12-17) — Proxy SPARQL ouvert.** `graphs/views.py:
+   sparql_proxy` passe maintenant par
+   `core/sparql_client.py:is_read_only_query` avant d'envoyer la requête à
+   Virtuoso : toute requête contenant `INSERT`/`DELETE`/`LOAD`/`CLEAR`/
+   `CREATE`/`DROP`/`COPY`/`MOVE`/`ADD` (mot entier, insensible à la casse)
+   est rejetée en 400. **Défense en profondeur, pas une garantie absolue**
+   (un mot-clé caché dans un commentaire SPARQL ou une construction
+   inhabituelle pourrait en théorie passer au travers) — elle ne remplace
+   pas une restriction en écriture côté Virtuoso lui-même, qui reste à
+   vérifier.
+3. **`POST /api/llm/` sans auth ni throttling**, détaillé dans
+   *Architecture & flux de données* — consommation illimitée de
+   `LLM_API_KEY` et injection possible d'un rôle `system` côté OpenAI via
+   `history`. **Pas encore corrigé.**
+4. **✅ Corrigé (2026-12-17) — Tailles de requête non bornées.**
+   - `core/pagination.py:get_pagination` clampe désormais `page_size` entre
+     `MIN_PAGE_SIZE=1` et `MAX_PAGE_SIZE=500` (avant : `pageSize=0` ou
+     négatif faisait sauter `LIMIT`/`OFFSET` entièrement dans
+     `add_limit_offset`, donc renvoyait tout sans pagination).
+   - `ontologies/views.py` borne `level` entre 1 et `MAX_LEVEL=10` via
+     `_parse_level`, et attrape l'erreur de `int()` pour renvoyer un 400 JSON
+     (`{"error": "Invalid parameter", ...}`) au lieu de la page HTML 500 par
+     défaut de Django constatée avec `?level=abc`.
+5. *(fusionné dans le point 1 : REGEX ancrée en même temps que la validation
+   des identifiants.)*
+6. **Aucun test métier.** `core/tests.py` existe maintenant (9 tests,
+   `SimpleTestCase`) mais ne couvre que les helpers de sécurité
+   (`sparql_safety`, `is_read_only_query`) — purement unitaires, sans appel
+   réseau. Les DAO eux-mêmes (requêtes SPARQL complexes, souvent déjà
+   retouchées pour des problèmes de performance — voir les commentaires
+   dans `qtls/dao.py` et `proteins/dao.py`) restent sans test, et toute
+   modification s'y fait donc sans filet, et contre l'endpoint Virtuoso de
+   production par défaut (cf. *Commandes clés*).
+7. **Deux dépôts, pas de contrat d'API versionné entre eux.** Le frontend
+   (`agrold-new-frontend`) et ce backend évoluent séparément, sans schéma
+   partagé figé — `drf-spectacular` génère bien un OpenAPI
+   (`/api/openapi.json`), mais rien n'indique que le frontend le consomme
+   plutôt que de coder les URLs en dur. Un changement de forme de réponse
+   côté DAO (ex. renommer une clé dans un dict retourné) peut donc casser
+   silencieusement le frontend sans qu'aucun des deux dépôts ne le signale.
+8. **`DJANGO_SECRET_KEY` avec fallback non sécurisé.** Si la variable
+   d'environnement est absente en prod, `config/settings.py` retombe
+   silencieusement sur `"insecure-dev-key-change-me"` plutôt que d'échouer
+   au démarrage. `DJANGO_ALLOWED_HOSTS` défaute aussi à `*`.
+9. **Détails d'erreur renvoyés au client.** `core/exceptions.py` renvoie
+   `str(exc)` tel quel dans `{"error": "SPARQL query failed", "detail":
+   ...}` — on l'a vu plus haut exposer le texte complet de la requête SPARQL
+   générée et le message d'erreur Virtuoso brut. `llm/views.py` fait pareil
+   avec les erreurs du provider LLM (`f"LLM request failed: {exc}"`).
+10. **Dépendances obsolètes — confirmé avec `pip-audit -r
+    backend/requirements.txt`, 20 vulnérabilités connues, résolu dans un
+    venv jetable le 14/12/2026 :**
+    - **Django** 4.2.30 (borne du projet : `<5.0`) — 9 avis (dont
+      `PYSEC-2026-3717`, `PYSEC-2026-4035`) dont aucun n'est corrigé avant
+      5.2.15+/6.0.6+ : la borne `<5.0` du `requirements.txt` empêche
+      d'obtenir un correctif sans changer cette borne. Django 4.2 est hors
+      support sécurité depuis avril 2026 (sortie le 2023-04-03 + 3 ans
+      annoncés dans les release notes officielles) — nous sommes le
+      14/12/2026, donc la fenêtre est déjà dépassée de ~8 mois, pas "à
+      surveiller".
+    - **djangorestframework** 3.14.0 (borne : `<3.15`) — 5 avis (dont
+      CVE-2026-114136/114137/114138), corrigés seulement à partir de
+      3.15.2, certains seulement en 3.17.2/3.18.2 : la borne actuelle ne
+      peut recevoir aucun de ces correctifs.
+    - **gunicorn** 21.2.0 (borne : `<22.0`) — 2 avis (`PYSEC-2026-1433`,
+      `PYSEC-2026-1434`), corrigés en 22.0.0, hors de la borne du projet.
+    - `drf-spectacular`, `SPARQLWrapper`, `requests`, `python-dotenv` : rien
+      signalé par `pip-audit` au moment du test.
+    Pas de politique de mise à jour ni de `pip-audit`/Dependabot visible
+    dans le dépôt pour détecter ça automatiquement.
