@@ -1,0 +1,116 @@
+var protein = {
+    currentGenePage : 0,
+    currentQtlPage : 0,
+    currentOntologyPage : 0,
+    html:'<nav id="proteinPage" class="nav nav-tabs flex-column flex-sm-row advs">\
+                <div id="geneContainer">\
+                    <span id="genePageBtns" class="pageNavBtns"><a class="flex-sm-fill text-sm-center nav-link active o-geneResult" href="javascript:void(0)" id="gene"> is encoded by </a></span>\
+                </div>\
+                <div id="qtlContainer">\
+                    <span id="qtlPageBtns" class="pageNavBtns"><a class="flex-sm-fill text-sm-center nav-link active o-qtlResult" href="javascript:void(0)" id="qtl"> QTL</a></span>\
+                </div>\
+                <div id="ontologyContainer">\
+                    <span id="ontologyPageBtns" class="pageNavBtns"><a class="flex-sm-fill text-sm-center nav-link active o-ontologyResult" href="javascript:void(0)" id="ontology"> Ontology </a></span>\
+                </div>\
+                <div id="graphViewContainer">\
+                       <span id="graphViewPageBtns"><a class="flex-sm-fill text-sm-center nav-link o-graphViewResult" href="javascript:void(0)" id="graphView"> View as graph </a></span>\
+                   </div>\
+                <div id="publicationContainer">\
+                    <span id="publicationPageBtns" class="pageNavBtns"><a class="flex-sm-fill text-sm-center nav-link active o-publicationResult" href="javascript:void(0)" id="publication"> Publications </a></span>\
+                </div>\
+            </nav>\
+        <div id="geneResult" class="o-panel o-active"></div>\
+        <div id="qtlResult" class="o-panel"></div>\
+        <div id="ontologyResult" class="o-panel"></div>\
+        <div class="o-panel" id="graphViewResult"></div>\
+        <div id="publicationResult" class="o-panel"></div>',
+uri: "",
+        getDescription: function(uri){
+            this.uri = uri;
+            var sparql = 'PREFIX agrold:<http://www.southgreen.fr/agrold/vocabulary/> \
+PREFIX rdfs:<http://www.w3.org/2000/01/rdf-schema#> \
+SELECT distinct  ?Id ?Name ?Description (?entity AS ?Uri) \
+WHERE { \
+  VALUES ?entity{ \
+    <' + uri + '> \
+  } \
+?entity agrold:description ?Description .  \
+OPTIONAL{?entity rdfs:label ?Name .} \
+BIND(REPLACE(str(?entity), \'^.*(#|/)\', \"\") AS ?Id) \
+}';
+
+        var tthis= this;
+        fetchDescriptionSparql(sparql, function (json) {
+            WaitingModal(1);
+            dispalyHeader("protein", json);
+            if(typeof (json["results"]["bindings"][0]) !== 'undefined')
+                ModalContext.id = json["results"]["bindings"][0]["Id"]["value"];
+            else
+                ModalContext.notFound();
+            tthis.addEvents();
+            $('#result-modal #gene').click();
+        });
+    },
+    addEvents :function() {
+        $("#gene").attr("onclick", "invoke('searchGenesEncodingProtein'," + this.currentGenePage + ")");
+        $("#qtl").attr("onclick", "invoke('searchQtlsAssociatedWithProtein'," + this.currentQtlPage + ")");
+        $("#ontology").attr("onclick", "invoke('searchOntologyTermsAssociatedWithProtein'," + this.currentOntologyPage + ")");
+        $("#publication").attr("onclick", "invoke('searchPublications')");
+        $("#graphView").attr("onclick", "invoke('callViewAsGraph')");
+    },
+        callViewAsGraph: function () {
+            viewAsGraph(this.uri, "graphViewResult");
+        },
+    searchGenesEncodingProtein:function(page) {
+        this.currentGenePage = page;
+        var type = "gene";
+        displayHoldMessage("#" + type + "Result");
+        var tthis=this;
+        fetchApiJSON("/genes/encoding-protein/?proteinId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page)
+            .then(function (rows) {
+                var resultId = type + "Result";
+                buildResultTable(rows, resultId);
+                tthis.displayInformation(rows, page, resultId, "searchGenesEncodingProtein");
+                processHtmlResult(type);
+            });
+    },
+    searchQtlsAssociatedWithProtein:function(page) {
+        this.currentQtlPage = page;
+        var type = "qtl";
+        displayHoldMessage("#" + type + "Result");
+        var tthis=this;
+        fetchApiJSON("/qtls/associated-with-protein-id/?proteinId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page)
+            .then(function (rows) {
+                var resultId = type + "Result";
+                buildResultTable(rows, resultId);
+                tthis.displayInformation(rows, page, resultId, "searchQtlsAssociatedWithProtein");
+                processHtmlResult(type);
+            });
+    },
+    searchOntologyTermsAssociatedWithProtein:function(page) {
+        this.currentOntologyPage = page;
+        var type = "ontology";
+        displayHoldMessage("#" + type + "Result");
+        var tthis=this;
+        fetchApiJSON("/ontologies/terms/associated-with-protein/?proteinId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page)
+            .then(function (rows) {
+                var resultId = type + "Result";
+                buildResultTable(rows, resultId);
+                tthis.displayInformation(rows, page, resultId, "searchOntologyTermsAssociatedWithProtein");
+                processHtmlResult(type);
+            });
+    },
+    searchPublications:function() {
+        displayHoldMessage("#publicationResult");
+        fetchApiJSON("/proteins/publications/?proteinId=" + encodeURIComponent(ModalContext.id))
+            .then(function (json) {
+                displayPublications(json, "publicationResult");
+            });
+    },
+    displayInformation: function(rows, page, where, functionName) {
+        var nbResults = rows.length;
+        var previousBtnId = "previousPage";
+        var nextBtnId = "nextPage";
+        addNavButtons(nbResults, page, where, previousBtnId, nextBtnId, String(functionName));
+    }
+}

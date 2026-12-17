@@ -32,21 +32,16 @@ commentaires signalant les écarts et corrections.
 - Aucun test (`find . -iname '*test*'` ne retourne rien), aucun lockfile
   (`requirements.txt` seul, pas de venv committé).
 
-**Frontend** — **dans un dépôt séparé**, pas dans `frontend/` (qui ne
-contient qu'un `.gitkeep` ici) :
-https://github.com/SouthGreenPlatform/agrold-new-frontend. Vérifié via
-l'API GitHub (`gh api .../contents`, `.../git/trees`) :
+**Frontend** (`frontend/`) — **importé dans ce dépôt le 2026-12-17**
+(import à plat, sans historique, depuis
+https://github.com/SouthGreenPlatform/agrold-new-frontend@`SparQL-LLM`, qui
+était jusque-là la branche de travail active d'un dépôt séparé). L'ancien
+dépôt existe toujours sur GitHub, non archivé, laissé comme référence
+historique en attendant une décision :
 - Vue 3.5 + Vite 6 + TypeScript + Vue Router 4 + Pinia, ESLint/oxlint +
   Prettier, npm (`package-lock.json` présent).
-- Plusieurs branches, d'activité très inégale : `main` et `dev` sont figées
-  depuis 2025 (dernier commit `main` : 2025-06-09). `Small-fixes` est à
-  2026-05-20, `pierre-27-05-26` à 2026-05-27. **`SparQL-LLM`** est la
-  branche la plus récemment poussée (2026-10-22, le même jour que le
-  commit "initial commit, version 1.0" de ce backend), contient déjà
-  `src/views/ChatPage.vue`, `src/components/advanced-search/`,
-  `src/views/SparqlEditor.vue` — **confirmé par l'utilisateur (2026-12-15)
-  comme branche de travail active**, malgré le statut de branche par
-  défaut GitHub de `main`, qui est obsolète.
+- Contient `src/views/ChatPage.vue`, `src/components/advanced-search/`,
+  `src/views/SparqlEditor.vue`.
 
 ## Architecture & flux de données
 
@@ -94,7 +89,7 @@ urls.py  →  views.py (@api_view DRF, lit les query params)  →  dao.py (const
   (`CORS_ALLOW_ALL_ORIGINS=true`) : l'API ne sert que des données publiques
   en lecture seule, même surface que l'app d'origine.
 - **Le frontend ne passe pas entièrement par ce backend.** Son
-  `.env.example` (branche `SparQL-LLM`) définit `VITE_API_BASE_URL` (cette
+  `.env.example` définit `VITE_API_BASE_URL` (cette
   API Django, défaut `http://localhost:8000`) mais aussi
   `VITE_SPARQL_ENDPOINT_URL` : le SPARQL Editor et les mini-descriptions
   des modales d'Advanced Search interrogent **directement** Virtuoso
@@ -136,19 +131,17 @@ jetable, `backend/.env` copié depuis `.env.example`) :
 - **Build prod** : `backend/Dockerfile` (Python 3.11-slim → `collectstatic`
   → `gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3`).
   Pas de `docker-compose.yml` dans le dépôt.
-- **Frontend** (dépôt séparé, cf. *Stack technique* — cloner
-  `agrold-new-frontend` à côté, pas dans `frontend/` ici) :
+- **Frontend** (`frontend/`, importé dans ce dépôt le 2026-12-17, cf.
+  *Stack technique*) :
   ```bash
-  git clone -b SparQL-LLM https://github.com/SouthGreenPlatform/agrold-new-frontend
-  cd agrold-new-frontend
+  cd frontend
   npm install
   cp .env.example .env   # VITE_API_BASE_URL=http://localhost:8000 pour pointer sur le backend local
   npm run dev             # Vite, port 5173 par défaut
-  npm run build            # prod
+  npm run build            # prod — vérifié, succès (avertissements CSS
+                            #   pré-existants uniquement, vendor IE-hacks)
   npm run lint             # oxlint + eslint
   ```
-  `SparQL-LLM` est la branche de travail active (confirmé par
-  l'utilisateur, cf. *Stack technique*) ; `main` est obsolète.
 
 ## Configuration & variables d'environnement
 
@@ -251,13 +244,18 @@ lu via `python-dotenv` dans `config/settings.py`).
    dans `qtls/dao.py` et `proteins/dao.py`) restent sans test, et toute
    modification s'y fait donc sans filet, et contre l'endpoint Virtuoso de
    production par défaut (cf. *Commandes clés*).
-7. **Deux dépôts, pas de contrat d'API versionné entre eux.** Le frontend
-   (`agrold-new-frontend`) et ce backend évoluent séparément, sans schéma
-   partagé figé — `drf-spectacular` génère bien un OpenAPI
-   (`/api/openapi.json`), mais rien n'indique que le frontend le consomme
-   plutôt que de coder les URLs en dur. Un changement de forme de réponse
-   côté DAO (ex. renommer une clé dans un dict retourné) peut donc casser
-   silencieusement le frontend sans qu'aucun des deux dépôts ne le signale.
+7. **✅ Corrigé (2026-12-17, partiellement) — pas de contrat d'API
+   versionné.** Le frontend vit maintenant dans ce dépôt (`frontend/`, cf.
+   *Stack technique*), ce qui supprime le risque de dérive entre deux
+   dépôts qui ne se voient pas l'un l'autre. Mais le problème de fond
+   reste : `drf-spectacular` génère bien un OpenAPI (`/api/openapi.json`),
+   rien n'indique que le frontend le consomme plutôt que de coder les URLs
+   en dur, donc un changement de forme de réponse côté DAO (ex. renommer
+   une clé dans un dict retourné) peut toujours casser silencieusement le
+   frontend sans qu'aucun des deux côtés ne le signale — un même PR touchant
+   les deux ne le détecterait que par relecture manuelle, pas par CI.
+   L'ancien dépôt `agrold-new-frontend` existe toujours sur GitHub, non
+   archivé ; aucune décision prise sur son sort.
 8. **`DJANGO_SECRET_KEY` avec fallback non sécurisé.** Si la variable
    d'environnement est absente en prod, `config/settings.py` retombe
    silencieusement sur `"insecure-dev-key-change-me"` plutôt que d'échouer
@@ -288,3 +286,57 @@ lu via `python-dotenv` dans `config/settings.py`).
       signalé par `pip-audit` au moment du test.
     Pas de politique de mise à jour ni de `pip-audit`/Dependabot visible
     dans le dépôt pour détecter ça automatiquement.
+11. **⚠️ Mitigé côté code (2026-12-17), révocation en cours — secret GHCR
+    committé en clair.** `frontend/argocd/vue-deployment.yaml` contenait
+    un `Secret` Kubernetes (`.dockerconfigjson`) en base64, qui décodait
+    en un vrai Personal Access Token GitHub (compte tiers, propriété de
+    "Bill"). Base64 n'est pas du chiffrement : le credential était lisible
+    par quiconque avait accès au dépôt. Identique dans le dépôt séparé
+    `agrold-new-frontend`@`SparQL-LLM` (source de l'import, donc pas
+    introduit par la fusion, seulement dupliqué par elle). Signalé par une
+    revue Copilot sur la PR #2.
+    **Fait** : le bloc `Secret` littéral a été retiré du manifeste dans
+    cette PR, remplacé par des instructions de provisionnement hors Git
+    (`kubectl create secret docker-registry` ou gestionnaire de secrets).
+    **En cours** : Bill (propriétaire du token) s'est engagé (2026-12-17)
+    à le révoquer, mais la révocation elle-même n'est pas encore
+    effective — à vérifier avant de considérer ce point clos.
+    **Reste à faire** : nettoyer le même fichier dans
+    `agrold-new-frontend`@`SparQL-LLM` (hors périmètre de ce dépôt) ; le
+    secret reste lisible dans l'historique Git des deux dépôts tant qu'il
+    n'est pas réécrit (`git filter-repo` ou équivalent) — la révocation du
+    token le rend inoffensif en attendant, sans effacer l'exposition
+    passée.
+12. **Bugs frontend pré-existants signalés par une revue Copilot sur la
+    PR #2 (2026-12-17), non corrigés — hérités tels quels de
+    `agrold-new-frontend`, pas introduits par l'import.** Par sévérité :
+    - **Haute** : XSS via `processHtmlResult` dans
+      `public/scripts/lib.js` (valeurs SPARQL/API injectées comme HTML
+      exécutable, lignes ~320-344, 374, 409-411) ; interpolation de mot-clé
+      dans un attribut `onclick` qui casse la pagination sur guillemet/
+      backslash (`public/scripts/search.js:24`) ; boucle infinie possible
+      via `MutationObserver` qui réécrit l'attribut qu'il observe
+      (`src/App.vue:44`) ; imports de composables manquants
+      (`useRoute`/`nextTick`/`onUnmounted`) faisant planter
+      `/sparql-editor` (`src/views/SparqlEditor.vue:3`) ; remplacement de
+      paramètres par sous-chaîne globale qui corrompt d'autres paramètres
+      numériques (`src/views/SparqlEditor.vue:141`).
+    - **Moyenne** : lien URI incomplet dans la modale (`lib.js:347`) ;
+      colonne `IRI` des pathways non reconnue, seulement `URI`
+      (`lib.js:392`, cf. `backend/pathways/dao.py:29`) ; actions pointant
+      vers d'anciennes routes JSP mortes (`lib.js:405`) ; pagination des
+      résultats perdue dans le rendu en table à plat (`lib.js:434`) ;
+      mauvaise accession protéine dans un motif de requête
+      (`src/assets/scripts/querypatterns.ts:267`) ; course entre chargement
+      async de script et initialisation YASR
+      (`src/assets/scripts/utils.ts:8`) ; handler de fermeture de modale
+      enregistré avant montage (`AdvancedSearchModal.vue:12`) ; actions
+      legacy sans accès à l'état du composant (`AdvancedSearchModal.vue:21`) ;
+      Swagger qui ne se réinitialise pas au remontage de la route
+      (`ApiDoc.vue:13`) ; chat qui n'envoie jamais l'historique de
+      conversation alors que le backend l'accepte (`ChatPage.vue:43`) ;
+      sélecteur de format de résultats ignoré par le proxy
+      (`SparqlEditor.vue:268`) ; lien de catalogue vers une route
+      inexistante (`SparqlEditor.vue:597`).
+    Choix délibéré : ne pas corriger ces 17 points dans la PR de fusion
+    (purement structurelle) — à traiter en PR(s) de correctif séparée(s).
