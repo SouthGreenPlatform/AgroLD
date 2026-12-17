@@ -307,36 +307,71 @@ lu via `python-dotenv` dans `config/settings.py`).
     n'est pas réécrit (`git filter-repo` ou équivalent) — la révocation du
     token le rend inoffensif en attendant, sans effacer l'exposition
     passée.
-12. **Bugs frontend pré-existants signalés par une revue Copilot sur la
-    PR #2 (2026-12-17), non corrigés — hérités tels quels de
-    `agrold-new-frontend`, pas introduits par l'import.** Par sévérité :
-    - **Haute** : XSS via `processHtmlResult` dans
-      `public/scripts/lib.js` (valeurs SPARQL/API injectées comme HTML
-      exécutable, lignes ~320-344, 374, 409-411) ; interpolation de mot-clé
-      dans un attribut `onclick` qui casse la pagination sur guillemet/
-      backslash (`public/scripts/search.js:24`) ; boucle infinie possible
-      via `MutationObserver` qui réécrit l'attribut qu'il observe
-      (`src/App.vue:44`) ; imports de composables manquants
+12. **✅ Corrigé (2026-12-17) — 17 bugs frontend pré-existants signalés
+    par une revue Copilot sur la PR #2**, hérités tels quels de
+    `agrold-new-frontend`, pas introduits par l'import. Traités en deux
+    PRs par sévérité, toutes deux mergées dans `main` :
+    - **PR #3 (haute sévérité, 5 points + 1 trouvé en cours de route)** :
+      XSS via `processHtmlResult`/`displayPublications`/`dispalyHeader`/
+      `simpleDataDisplay`/`buildResultTable` dans `public/scripts/lib.js`
+      (valeurs SPARQL/API injectées comme HTML exécutable) — fixé par un
+      helper `escapeHtml()` appliqué à chaque valeur avant insertion ;
+      interpolation de mot-clé dans un attribut `onclick` qui cassait la
+      pagination sur guillemet/backslash (`public/scripts/search.js`) —
+      remplacé par des closures `.on("click", ...)` ; boucle infinie
+      possible via `MutationObserver` qui réécrivait l'attribut qu'il
+      observait (`src/App.vue`) — gardé par une comparaison avant
+      écriture ; imports de composables manquants
       (`useRoute`/`nextTick`/`onUnmounted`) faisant planter
-      `/sparql-editor` (`src/views/SparqlEditor.vue:3`) ; remplacement de
-      paramètres par sous-chaîne globale qui corrompt d'autres paramètres
-      numériques (`src/views/SparqlEditor.vue:141`).
-    - **Moyenne** : lien URI incomplet dans la modale (`lib.js:347`) ;
-      colonne `IRI` des pathways non reconnue, seulement `URI`
-      (`lib.js:392`, cf. `backend/pathways/dao.py:29`) ; actions pointant
-      vers d'anciennes routes JSP mortes (`lib.js:405`) ; pagination des
-      résultats perdue dans le rendu en table à plat (`lib.js:434`) ;
-      mauvaise accession protéine dans un motif de requête
-      (`src/assets/scripts/querypatterns.ts:267`) ; course entre chargement
-      async de script et initialisation YASR
-      (`src/assets/scripts/utils.ts:8`) ; handler de fermeture de modale
-      enregistré avant montage (`AdvancedSearchModal.vue:12`) ; actions
-      legacy sans accès à l'état du composant (`AdvancedSearchModal.vue:21`) ;
-      Swagger qui ne se réinitialise pas au remontage de la route
-      (`ApiDoc.vue:13`) ; chat qui n'envoie jamais l'historique de
-      conversation alors que le backend l'accepte (`ChatPage.vue:43`) ;
+      `/sparql-editor` (`src/views/SparqlEditor.vue`) — ajoutés ;
+      remplacement de paramètres par sous-chaîne globale qui corrompait
+      d'autres paramètres numériques (`src/views/SparqlEditor.vue`) —
+      réécrit pour localiser chaque paramètre par position réelle dans le
+      texte avant substitution, plutôt que par ordre du tableau.
+    - **PR #4 (moyenne sévérité, 12 points)**, empilée sur #3 ; sa base
+      n'a pas été retargetée automatiquement vers `main` après le merge de
+      #3, donc ses commits ont atterri sur la branche de #3 et ont dû être
+      rapatriés via une PR de rattrapage (**PR #5**) — à surveiller la
+      prochaine fois qu'une PR empilée doit suivre sa base mergée :
+      lien URI incomplet dans la modale (`lib.js`) — construit un `<a>`
+      complet, texte brut si le schéma n'est pas http(s) ; colonne `IRI`
+      des pathways non reconnue (`lib.js`, cf.
+      `backend/pathways/dao.py:29`) — reconnaît `IRI` en plus de `URI` ;
+      liens vers les anciennes routes JSP mortes (`lib.js`) — "(in
+      Sparql)" réutilise le handoff `localStorage` déjà utilisé par le
+      chat vers `/sparql-editor`, "(Visualize)" réutilise le mécanisme
+      `.mdpre` de "(display)" ; pagination des résultats perdue dans le
+      rendu en table à plat (`lib.js`/`search.js`) — `addNavButtonsADVS`
+      cible maintenant l'élément réel (`#as-result`) au lieu d'un
+      sélecteur YASR mort ; mauvaise accession protéine dans un motif de
+      requête (`src/assets/scripts/querypatterns.ts`) — requête alignée
+      sur son libellé ; course entre chargement async de script et
+      initialisation YASR (`src/assets/scripts/utils.ts`,
+      `AdvancedSearch.vue`) — `addPlugin()` renvoie une vraie Promise
+      résolue au `onload`, plus de `setTimeout` arbitraire ; handler de
+      fermeture de modale enregistré avant montage, et `ModalContext`/
+      `SearchContext` jamais déclarés nulle part malgré leur usage dans
+      tout `advanced-search/*.js` (`AdvancedSearchModal.vue`,
+      `AdvancedSearchForm.vue`) — pont minimal choisi délibérément plutôt
+      qu'une réécriture en Pinia (option discutée avec l'utilisateur) :
+      `window.ModalContext`/`window.SearchContext` déclarés explicitement,
+      `invoke`/`WaitingModal`/`graphicalInitialisation` exposés sur
+      `window` (un `<script setup>` n'expose rien dessus par défaut,
+      contrairement à un `<script>` classique), handler de fermeture
+      déplacé dans `onMounted`/`onUnmounted` ; Swagger qui ne se
+      réinitialisait pas au remontage de la route (`ApiDoc.vue`) —
+      déplacé de `window.onload` vers `onMounted`/`onUnmounted` ; chat qui
+      n'envoyait jamais l'historique de conversation alors que le backend
+      l'accepte (`ChatPage.vue`) — `history` construit et envoyé ;
       sélecteur de format de résultats ignoré par le proxy
-      (`SparqlEditor.vue:268`) ; lien de catalogue vers une route
-      inexistante (`SparqlEditor.vue:597`).
-    Choix délibéré : ne pas corriger ces 17 points dans la PR de fusion
-    (purement structurelle) — à traiter en PR(s) de correctif séparée(s).
+      (`SparqlEditor.vue`) — restreint à JSON pour l'endpoint AgroLD par
+      défaut ; lien de catalogue vers une route inexistante
+      (`SparqlEditor.vue`) — supprimé.
+    Correctifs vérifiés par `npm run build` après chaque changement (pas
+    de test automatisé sur ce frontend, cf. absence de suite de tests côté
+    frontend) ; le pont `ModalContext`/`SearchContext` (le changement le
+    plus profond de PR #4) n'a pu être vérifié qu'en relecture manuelle
+    du flux, aucune session Claude-in-Chrome n'étant disponible pour un
+    clic réel sur la recherche avancée au moment du correctif — à
+    confirmer en test manuel si un comportement inattendu apparaît sur
+    `/advanced-search`.
