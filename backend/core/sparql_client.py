@@ -9,15 +9,35 @@ shape the DRF views hand back to the frontend.
 """
 from __future__ import annotations
 
+import re
 from typing import Iterable
 
 from django.conf import settings
 from SPARQLWrapper import JSON as SPARQL_JSON
 from SPARQLWrapper import SPARQLWrapper
 
+from core.sparql_safety import SparqlInputError, escape_literal
+
 
 class SparqlQueryError(Exception):
     """Raised when a query against the Virtuoso endpoint fails."""
+
+
+# SPARQL 1.1 Update operation keywords. A query containing any of these as
+# a standalone word is rejected by is_read_only_query — matched loosely
+# (word-boundary, case-insensitive, ignoring string/IRI context) because a
+# false positive here only costs a legitimate query a 400, while a false
+# negative would let a write through the open /api/sparql/ proxy.
+_UPDATE_KEYWORDS_RE = re.compile(
+    r"\b(INSERT|DELETE|LOAD|CLEAR|CREATE|DROP|COPY|MOVE|ADD)\b", re.IGNORECASE
+)
+
+
+def is_read_only_query(query: str) -> bool:
+    """Reject anything that isn't a read-only SPARQL query (SELECT/ASK/
+    CONSTRUCT/DESCRIBE) — used to guard the open /api/sparql/ proxy, which
+    takes a client-supplied query with no other validation."""
+    return not _UPDATE_KEYWORDS_RE.search(query)
 
 
 # Bounds (seconds) for a client-supplied timeout override (e.g. from the
@@ -77,6 +97,8 @@ def execute_select_raw(query: str, endpoint: str | None = None, timeout: int | N
     Used by the /api/sparql/ passthrough proxy, which mirrors the original
     Java API's open query endpoint.
     """
+    if not is_read_only_query(query):
+        raise SparqlInputError("Only read-only SPARQL queries (SELECT/ASK/CONSTRUCT/DESCRIBE) are allowed")
     wrapper = _client(endpoint, timeout)
     wrapper.setQuery(query)
     try:
@@ -112,9 +134,9 @@ def keyword_search(keyword: str, type_uris: Iterable[str], page: int, page_size:
     (bif:contains) with a boolean AND over whitespace-separated tokens,
     ranked by Virtuoso's IRI rank.
     """
-    tokens = keyword.split()
-    keywords_query = "'(\"" + '" AND "'.join(t.upper() for t in tokens) + "\")'"
-    keywords_list = "('" + "', '".join(t.upper() for t in tokens) + "')"
+    tokens = [escape_literal(t.upper()) for t in keyword.split()]
+    keywords_query = "'(\"" + '" AND "'.join(tokens) + "\")'"
+    keywords_list = "('" + "', '".join(tokens) + "')"
 
     query = (
         "PREFIX rdf:<http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n"

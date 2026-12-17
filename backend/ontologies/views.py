@@ -5,6 +5,19 @@ from core.pagination import get_pagination
 
 from . import dao
 
+# Each extra level adds one more chained triple pattern to the generated
+# SPARQL (see dao.get_ancestor_by_id/get_descendants_by_id) — bounding it
+# keeps a client-supplied level from growing the query unboundedly.
+MIN_LEVEL = 1
+MAX_LEVEL = 10
+
+
+def _parse_level(request):
+    """Parse and clamp the `level` query param; raises ValueError on a
+    non-integer value, which the view turns into a 400 response."""
+    level = int(request.query_params.get("level", MIN_LEVEL))
+    return min(max(level, MIN_LEVEL), MAX_LEVEL)
+
 
 @api_view(["GET"])
 def ontology_terms_by_keyword(request):
@@ -17,7 +30,10 @@ def ontology_terms_by_keyword(request):
 def ancestors_by_id(request):
     page, page_size = get_pagination(request)
     term_id = request.query_params.get("id", "")
-    level = int(request.query_params.get("level", 1))
+    try:
+        level = _parse_level(request)
+    except ValueError:
+        return Response({"error": "Invalid parameter", "detail": "level must be an integer"}, status=400)
     return Response(dao.get_ancestor_by_id(term_id, level, page, page_size))
 
 
@@ -32,7 +48,10 @@ def parent_by_id(request):
 def descendants_by_id(request):
     page, page_size = get_pagination(request)
     term_id = request.query_params.get("id", "")
-    level = int(request.query_params.get("level", 1))
+    try:
+        level = _parse_level(request)
+    except ValueError:
+        return Response({"error": "Invalid parameter", "detail": "level must be an integer"}, status=400)
     return Response(dao.get_descendants_by_id(term_id, level, page, page_size))
 
 

@@ -15,9 +15,11 @@ from __future__ import annotations
 import re
 
 from core.sparql_client import add_limit_offset, execute_select
+from core.sparql_safety import validate_iri, validate_token
 
 
 def get_iri_description(iri: str, page: int, page_size: int) -> list[dict]:
+    iri = validate_iri(iri)
     query = (
         "BASE <http://www.southgreen.fr/agrold/>\n"
         "PREFIX rdf:<http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n"
@@ -51,6 +53,7 @@ def get_iri_description(iri: str, page: int, page_size: int) -> list[dict]:
 def get_iri_description_for_visualization(iri: str, page: int, page_size: int) -> list[dict]:
     """Describe an IRI shaped for KnetMaps graph visualization: separate
     has-value / is-value-of passes, concatenated."""
+    iri = validate_iri(iri)
     query_has_value = (
         "BASE <http://www.southgreen.fr/agrold/>\n"
         "PREFIX rdf:<http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n"
@@ -123,6 +126,8 @@ def get_predicates(graph_local_name: str | None, page: int, page_size: int) -> l
     # whole store, near-instant when scoped to one graph); LocalName is then
     # just a string op, computed in Python instead.
     has_graph = bool(graph_local_name)
+    if has_graph:
+        graph_local_name = validate_token(graph_local_name, field="graphLocalName")
     query = (
         "BASE <http://www.southgreen.fr/agrold/>\n"
         "PREFIX rdf:<http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n"

@@ -6,6 +6,7 @@ Ported from agrold.webservices.dao.QtlDAO.
 from __future__ import annotations
 
 from core.sparql_client import add_limit_offset, execute_select, keyword_search
+from core.sparql_safety import validate_token
 
 QTL_TYPE_URI = "http://purl.agrold.org/vocabulary/QTL"
 QTL_TYPE_URI2 = "http://purl.obolibrary.org/obo/SO_0000771"
@@ -61,6 +62,7 @@ def get_qtls_by_keyword(keyword: str, page: int, page_size: int) -> list[dict]:
 
 
 def get_qtl_id_associated_with_onto_id(onto_id: str, page: int, page_size: int) -> list[dict]:
+    onto_id = validate_token(onto_id, field="ontoId")
     query = (
         "BASE <http://purl.agrold.org/>\n"
         "PREFIX rdf:<http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n"
@@ -88,6 +90,7 @@ def get_qtl_id_associated_with_onto_id(onto_id: str, page: int, page_size: int) 
 
 
 def get_qtls_associated_with_protein_id(protein_id: str, page: int, page_size: int) -> list[dict]:
+    protein_id = validate_token(protein_id, field="proteinId")
     query = (
         "BASE <http://purl.agrold.org/>\n"
         "PREFIX rdfs:<http://www.w3.org/2000/01/rdf-schema#>\n"

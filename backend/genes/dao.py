@@ -11,6 +11,7 @@ from core.external_services import (
     sort_publications_by_year_desc,
 )
 from core.sparql_client import add_limit_offset, execute_select, keyword_search, types_union
+from core.sparql_safety import validate_iri, validate_token
 
 GENE_TYPE_URI = "http://purl.agrold.org/resource/Gene"
 GENE_TYPE_URI2 = "http://purl.agrold.org/vocabulary/Gene"
@@ -39,6 +40,7 @@ def get_genes_by_keyword(keyword: str, page: int, page_size: int) -> list[dict]:
 
 def get_genes_by_pathway_id(pathway_id: str, page: int, page_size: int) -> list[dict]:
     """Genes participating in a pathway given its local name (Id)."""
+    pathway_id = validate_token(pathway_id, field="pathwayId")
     query = (
         "BASE <http://purl.agrold.org/>\n"
         "PREFIX rdf:<http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n"
@@ -50,7 +52,7 @@ def get_genes_by_pathway_id(pathway_id: str, page: int, page_size: int) -> list[
         "WHERE {\n"
         "    ?gene vocab:is_agent_in ?pathway.\n"
         "    BIND(REPLACE(str(?pathway), '^.*(#|/)', \"\") AS ?pathwayId) .\n"
-        f"    FILTER REGEX(STR(?pathwayId), \"{pathway_id}\")"
+        f"    FILTER REGEX(STR(?pathwayId), \"^{pathway_id}$\")"
         "    ?gene rdfs:label ?gene_name.\n"
         "    ?gene vocab:taxon ?taxon.\n"
         "    BIND(REPLACE(str(?gene), '^.*(#|/)', \"\") AS ?geneId) .\n"
@@ -63,6 +65,7 @@ def get_genes_by_pathway_id(pathway_id: str, page: int, page_size: int) -> list[
 
 
 def get_genes_encoding_protein(protein_id: str, page: int, page_size: int) -> list[dict]:
+    protein_id = validate_token(protein_id, field="proteinId")
     query = (
         "BASE <http://purl.agrold.org/>\n"
         "PREFIX vocab: <vocabulary/>\n"
@@ -113,8 +116,11 @@ def get_cds_gene(page: int, page_size: int) -> list[dict]:
 
 
 def get_genes_by_locus(
-    chromosome_num: str, chromosome_start: str, chromosome_end: str, page: int, page_size: int
+    chromosome_num: str, chromosome_start: int, chromosome_end: int, page: int, page_size: int
 ) -> list[dict]:
+    """chromosome_start/chromosome_end must already be ints (parsed and
+    validated by the view) — they're embedded directly as numeric literals."""
+    chromosome_num = validate_token(chromosome_num, field="chromosomeNum")
     query = (
         "BASE <http://purl.agrold.org/>\n"
         "PREFIX rdf:<http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n"
@@ -130,7 +136,7 @@ def get_genes_by_locus(
         "?genes vocab:taxon ?taxon_name .\n"
         "?genes vocab:has_start_position ?start_position .\n"
         "bind(xsd:int(?start_position) as ?start)\n"
-        f"FILTER(?start >= {chromosome_start} && ?start <= {chromosome_end})\n"
+        f"FILTER(?start >= {int(chromosome_start)} && ?start <= {int(chromosome_end)})\n"
         "}"
     )
     query = add_limit_offset(query, page, page_size)
@@ -138,6 +144,7 @@ def get_genes_by_locus(
 
 
 def get_gene_labels(gene_id: str) -> set[str]:
+    gene_id = validate_token(gene_id, field="geneId")
     query = (
         "prefix	agrold:<http://purl.agrold.org/vocabulary/> \n"
         "PREFIX rdf:<http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n"
@@ -147,7 +154,7 @@ def get_gene_labels(gene_id: str) -> set[str]:
         "    ?gene rdfs:label ?label.\n"
         f"{types_union('?gene', TYPE_URIS)}"
         "    BIND(REPLACE(str(?gene), '^.*(#|/)', \"\") AS ?id) .\n"
-        f"    FILTER REGEX(STR(?id), \"{gene_id}\")\n"
+        f"    FILTER REGEX(STR(?id), \"^{gene_id}$\")\n"
         "}"
     )
     rows = execute_select(query)
@@ -159,6 +166,7 @@ def get_gene_labels(gene_id: str) -> set[str]:
 
 def get_publications_of_gene_by_id(gene_id: str, page: int, page_size: int) -> list[dict]:
     """Publications referencing a gene, via a dedicated RAP-DB cross-reference query."""
+    gene_id = validate_token(gene_id, field="geneId")
     query = (
         "BASE <http://purl.agrold.org/>\n"
         "PREFIX rdf:<http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n"
@@ -174,7 +182,7 @@ def get_publications_of_gene_by_id(gene_id: str, page: int, page_size: int) -> l
         "	<http://purl.org/dc/terms/references> ?publication.\n"
         f"{types_union('?gene', TYPE_URIS)}"
         "    BIND(REPLACE(str(?gene), '^.*(#|/)', \"\") AS ?geneId) .\n"
-        f"    FILTER regex(str(?geneId), '{gene_id}') .\n"
+        f"    FILTER regex(str(?geneId), '^{gene_id}$') .\n"
         "}\n"
         "}"
     )
@@ -193,6 +201,7 @@ def get_publications_of_gene_by_label(gene_id: str) -> list[dict]:
 
 
 def get_see_also_by_uri(gene_uri: str, page: int, page_size: int) -> list[dict]:
+    gene_uri = validate_iri(gene_uri, field="geneUri")
     query = (
         "BASE <http://purl.agrold.org/>\n"
         "PREFIX rdf:<http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n"
