@@ -41,7 +41,15 @@ function adjustChatBottom() {
       console.log(e);
     }
   }
-  shell.style.bottom = bottom + 'px';
+  // The MutationObserver below watches document.body's subtree for
+  // attribute changes, and .chat_shell is inside it: writing style.bottom
+  // unconditionally would make every observer callback trigger another
+  // mutation, retriggering itself indefinitely. Only write when the value
+  // actually changes so the loop settles instead of freezing the page.
+  const next = bottom + 'px';
+  if (shell.style.bottom !== next) {
+    shell.style.bottom = next;
+  }
 }
 
 watch(isChatRoute, (chat) => {

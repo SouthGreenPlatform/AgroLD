@@ -20,8 +20,16 @@ function drawResultTable(rows, entityType, keyword, page) {
     var nextBtnId = "nextPage" + numberOfTables;
     numberOfTables++;
     addNavButtonsADVS(nbResults, page, previousBtnId, nextBtnId);
-    $("#" + previousBtnId).attr("onclick", 'search("' + entityType + '","' + keyword + '",' + (page - 1) + ')');
-    $("#" + nextBtnId).attr("onclick", 'search("' + entityType + '","' + keyword + '",' + (page + 1) + ')');
+    // Bind click handlers directly instead of building an onclick="..."
+    // attribute from string concatenation: keyword stays data here, so a
+    // quote or backslash in it can't break out of (or inject into) the
+    // generated JS source the way it could with an inline handler.
+    $("#" + previousBtnId).on("click", function () {
+        search(entityType, keyword, page - 1);
+    });
+    $("#" + nextBtnId).on("click", function () {
+        search(entityType, keyword, page + 1);
+    });
     processHtmlResult(entityType);
 }
 
