@@ -298,8 +298,9 @@ lu via `python-dotenv` dans `config/settings.py`).
     **Fait** : le bloc `Secret` littéral a été retiré du manifeste dans
     cette PR, remplacé par des instructions de provisionnement hors Git
     (`kubectl create secret docker-registry` ou gestionnaire de secrets).
-    **En cours** : révocation du token demandée à son propriétaire, pas
-    encore confirmée — à vérifier avant de considérer ce point clos.
+    **En cours** : Bill (propriétaire du token) s'est engagé (2026-12-17)
+    à le révoquer, mais la révocation elle-même n'est pas encore
+    effective — à vérifier avant de considérer ce point clos.
     **Reste à faire** : nettoyer le même fichier dans
     `agrold-new-frontend`@`SparQL-LLM` (hors périmètre de ce dépôt) ; le
     secret reste lisible dans l'historique Git des deux dépôts tant qu'il
