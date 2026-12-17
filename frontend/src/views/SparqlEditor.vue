@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch, onMounted } from 'vue';
-import { useRouter } from 'vue-router';
+import { computed, ref, watch, onMounted, onUnmounted, nextTick } from 'vue';
+import { useRouter, useRoute } from 'vue-router';
 import { API_BASE_URL, SPAR_QL_ENDPOINT_URL } from '../assets/scripts/config';
 import { prefixes, queryPatterns } from '@/assets/scripts/querypatterns';
 import ArianThread from '@/components/shared/ArianThread.vue';
@@ -105,10 +105,6 @@ function handleResize() {
   nextTick(updateLabelOverflow);
 }
 
-function escapePatternValue(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 function selectPattern(index: number) {
   selectedPatternIdx.value = index;
   const pattern = patterns[index];
@@ -134,12 +130,42 @@ function applyRoutePattern() {
 function applyPatternReplacements() {
   if (selectedPatternIdx.value === null) return;
   const pattern = patterns[selectedPatternIdx.value];
-  let replacedQuery = pattern.query;
-  parameterValues.value.forEach((value, idx) => {
-    const original = pattern.params[idx] || '';
-    const regex = new RegExp(escapePatternValue(original), 'g');
-    replacedQuery = replacedQuery.replace(regex, value);
+  const originalQuery = pattern.query;
+
+  // Locate each parameter's first occurrence independently -- params are
+  // not necessarily listed in the order they appear in the query text
+  // (e.g. the chromosome pattern lists "39947" before "1", but "chrom:1"
+  // appears earlier in the query than "tax:39947") -- then replace left
+  // to right by actual position with unique placeholders, before
+  // swapping placeholders for the edited values in a second pass. A
+  // single combined global-regex pass per parameter (the previous
+  // approach) corrupted unrelated parameters whenever one original value
+  // was a substring of another, e.g. changing the chromosome ("1") also
+  // rewrote the start-position bound ("1000") because "1" matched inside
+  // it.
+  const occurrences = pattern.params
+    .map((original, idx) => ({ idx, original: original || '', start: originalQuery.indexOf(original || '') }))
+    .filter((o) => o.start !== -1)
+    .sort((a, b) => a.start - b.start);
+
+  const placeholders: Record<number, string> = {};
+  let previousEnd = 0;
+  let templated = '';
+  occurrences.forEach(({ idx, original, start }) => {
+    if (start < previousEnd) return; // overlaps an already-claimed range
+    const placeholder = `\u0000PARAM_${idx}\u0000`;
+    placeholders[idx] = placeholder;
+    templated += originalQuery.slice(previousEnd, start) + placeholder;
+    previousEnd = start + original.length;
   });
+  templated += originalQuery.slice(previousEnd);
+
+  let replacedQuery = templated;
+  parameterValues.value.forEach((value, idx) => {
+    if (placeholders[idx] === undefined) return;
+    replacedQuery = replacedQuery.split(placeholders[idx]).join(value);
+  });
+
   query.value = prefixes + replacedQuery;
   setStatus('Settings applied to the pattern', '');
 }
