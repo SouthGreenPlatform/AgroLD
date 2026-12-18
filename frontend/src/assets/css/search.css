@@ -30,14 +30,12 @@ and open the template in the editor.
     /*! padding: 3pt; */
     /*! margin-left: 5pt; */
 }
-/*table, td, th {
-    border: 1px solid green;
+/* Bootstrap's reboot resets th to font-weight: inherit (not bold), expecting
+   authors to style headers explicitly -- buildResultTable() (lib.js) never
+   did for .resultsTable, so every column header rendered in regular weight. */
+.resultsTable thead th {
+    font-weight: bold;
 }
-
-th {
-    background-color: green;//#10a54a;
-    color: white;
-}*/
 table {
     width: 100%;
     padding: 4px;

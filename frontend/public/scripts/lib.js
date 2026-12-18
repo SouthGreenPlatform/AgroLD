@@ -98,6 +98,18 @@ function buildResultTable(rows, targetId) {
             var value = row[key];
             if ((key === "URI" || key === "IRI") && value) {
                 tr.append('<td><a class="uri" href="' + escapeHtml(value) + '" target="_blank" rel="noopener">' + escapeHtml(value) + "</a></td>");
+            } else if (key === "keyword_reference" && value) {
+                // Virtuoso's bif:search_excerpt (backend/core/sparql_client.py:
+                // keyword_search) wraps each matched keyword in literal
+                // <b>...</b> tags. The surrounding excerpt text is still raw
+                // literal data from the knowledge graph (untrusted), so it's
+                // escaped like every other value below -- then, and only
+                // then, these two known, fixed tag strings are turned back
+                // into real markup. Any other "<" in the original text was
+                // already turned into "&lt;" by escapeHtml() and won't match
+                // either replace, so this can't be used to smuggle in
+                // arbitrary HTML.
+                tr.append("<td>" + escapeHtml(value).replace(/&lt;b&gt;/gi, "<b>").replace(/&lt;\/b&gt;/gi, "</b>") + "</td>");
             } else {
                 tr.append("<td>" + escapeHtml(value !== null && value !== undefined ? value : "") + "</td>");
             }
