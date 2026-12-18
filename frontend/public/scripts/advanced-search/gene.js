@@ -76,12 +76,9 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
     this.currentPublicationPage = page;
     var type = "publication";
     displayHoldMessage("#" + type + "Result");
-    var tthis = this;
     fetchApiJSON("/genes/publications/?geneId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page)
       .then(function (rows) {
-        var resultId = type + "Result";
-        buildResultTable(rows, resultId);
-        tthis.displayInformation(rows, page, resultId, "searchPublications");
+        displayPublications(rows, type + "Result");
       });
   },
   searchOntologicalTerms: function () {
