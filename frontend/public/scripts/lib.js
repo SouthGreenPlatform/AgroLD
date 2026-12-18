@@ -119,13 +119,64 @@ function buildResultTable(rows, targetId) {
     container.append(table);
 }
 
-function viewAsGraph(entityUri, divId) {
-    // visualize the description as a graph 
+function viewAsGraph(entityUri, divId, excludeRelations, onRendered) {
+    // visualize the description as a graph
     $("#" + divId).html("Explore AgroLD From here!");
-    KNETMAPS_ADAPTATOR = new KnetmapsAdaptator();
+    KNETMAPS_ADAPTATOR = new KnetmapsAdaptator(excludeRelations);
     KNETMAPS_ADAPTATOR.fetchConceptDescription(entityUri).done(function () {
        KNETMAPS_ADAPTATOR.updateNetwork("#" + divId);
+       if (typeof onRendered === "function") {
+           onRendered();
+       }
     });
+}
+
+// Shared by gene.js and protein.js's "View as graph" tab: a checkbox per
+// relation type actually present in the fetched graph (local predicate
+// name -> edge count, from KnetmapsAdaptator.availableRelationCounts),
+// to exclude from the graph -- it can get too dense to read otherwise
+// (e.g. orthology/paralogy or regulatory edges often dominate). Toggling
+// one redraws from scratch (a fresh describe4visualization fetch).
+// `entity` is the gene/protein object itself (its callViewAsGraph method
+// and hiddenGraphRelations state).
+var GRAPH_RELATION_LABELS = {
+    "SIO_000558": "Orthologs",
+    "SIO_000630": "Paralogs",
+    "SIO_010078": "Encodes",
+    "RO_0002211": "Regulates",
+    "seeAlso": "See also"
+};
+
+function renderGraphRelationFilter(entity, resultId) {
+    var counts = KNETMAPS_ADAPTATOR.availableRelationCounts || {};
+    var relationNames = Object.keys(counts).sort(function (a, b) {
+        return counts[b] - counts[a];
+    });
+    if (relationNames.length === 0) {
+        return;
+    }
+    var hidden = entity.hiddenGraphRelations || [];
+    var container = $('<div style="margin-bottom: 10px;"></div>').append("<label style='margin-right: 8px;'>Show relations: </label>");
+    relationNames.forEach(function (relationName) {
+        var checked = hidden.indexOf(relationName) === -1;
+        var id = "graphRelationFilter_" + relationName;
+        var displayLabel = (GRAPH_RELATION_LABELS[relationName] || relationName) + " (" + counts[relationName] + ")";
+        var label = $('<label style="margin-right: 12px; font-weight: normal;"></label>').attr("for", id);
+        var checkbox = $('<input type="checkbox" style="margin-right: 4px;">').attr("id", id).prop("checked", checked);
+        checkbox.on("change", function () {
+            var isHidden = !$(this).prop("checked");
+            var idx = entity.hiddenGraphRelations.indexOf(relationName);
+            if (isHidden && idx === -1) {
+                entity.hiddenGraphRelations.push(relationName);
+            } else if (!isHidden && idx !== -1) {
+                entity.hiddenGraphRelations.splice(idx, 1);
+            }
+            entity.callViewAsGraph();
+        });
+        label.append(checkbox).append(escapeHtml(displayLabel));
+        container.append(label);
+    });
+    $("#" + resultId).prepend(container);
 }
 
 // Returns if a value is a string

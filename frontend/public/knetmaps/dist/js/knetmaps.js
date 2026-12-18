@@ -398,16 +398,39 @@ KNETMAPS.Generator = function () {
         // NB graphJSON and allGraphData should be declared outside this script
         my.initializeNetworkView(graphJSON, allGraphData);
 
-        // Highlight nodes with hidden, connected nodes using Shadowing.
-        my.blurNodesWithHiddenNeighborhood();
+        // initializeNetworkView() defers the actual cytoscape instance
+        // creation (container.load_reload_Network(), below) to jQuery's
+        // $(document).ready() callback -- which, when the document is
+        // already loaded (always true here: this runs from a user's
+        // click inside an already-running app, never at page load),
+        // still fires asynchronously rather than synchronously. Calling
+        // blurNodesWithHiddenNeighborhood() right here used to crash
+        // ("Cannot read properties of undefined (reading 'nodes')")
+        // because $('#cy').cytoscape('get') wasn't set up yet -- which
+        // silently skipped the stats/legend below too, since the throw
+        // aborted the rest of this function. Poll for the instance
+        // instead of assuming either timing; give up after ~2s so a
+        // genuine failure doesn't retry forever.
+        var cyReadyAttempts = 0;
+        var finishOnceCyReady = function () {
+            if ($('#cy').cytoscape('get')) {
+                // Highlight nodes with hidden, connected nodes using Shadowing.
+                my.blurNodesWithHiddenNeighborhood();
 
-        // Set the default layout.
+                // Set the default layout.
 //     setDefaultLayout();
-        // update network stats <div>.
-        stats.updateKnetStats();
+                // update network stats <div>.
+                stats.updateKnetStats();
 
-        // dynamically populate interactive concept legend.
-        legend.populateConceptLegend();
+                // dynamically populate interactive concept legend.
+                legend.populateConceptLegend();
+            } else if (cyReadyAttempts++ < 100) {
+                setTimeout(finishOnceCyReady, 20);
+            } else {
+                console.error("KnetMaps: cytoscape instance never became ready; skipping blur/stats/legend.");
+            }
+        };
+        finishOnceCyReady();
     }
 
 //initialize and generate the network from provided JSON blob
