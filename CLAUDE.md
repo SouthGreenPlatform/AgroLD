@@ -435,3 +435,29 @@ via `python-dotenv` in `config/settings.py`).
     real clicks; that is exactly what hid the `addPlugin()` regression
     until a real-conditions test (local servers + connected browser)
     revealed it.
+14. **✅ Fixed (2026-12-18) — long Advanced Search result lists were
+    clipped, unreachable.** Reported by the user: searching
+    Protein/TCP2 and scrolling down got stuck partway through the
+    list. `.router-view` (`App.vue`) wraps every routed page in a
+    fixed-height (`100vh`), `overflow: hidden` box — a layout built for
+    `ChatPage`, which sizes and scrolls itself independently. Every
+    other route inherited that `overflow: hidden` too, so any page
+    whose content is taller than the viewport had its overflow simply
+    cut off, with no scrollbar and no way to reach it.
+    Two fixes were needed, not one: (a) `overflow-y: auto` instead of
+    `hidden`, so the content can scroll at all; (b) `display: block` to
+    override Bootstrap's `.row` class (also present on this element),
+    which sets `display: flex` — and Chromium drops a flex/grid scroll
+    container's *trailing* padding from its scrollable area, so the
+    `padding-bottom` reserved to clear the fixed-position footer
+    (`z-index 999999`) was silently ignored once scrolled to the end,
+    leaving the last row(s) hidden under the footer even at max
+    scroll. Confirmed via computed styles before concluding this:
+    raising `padding-bottom` alone (8rem → 10rem) didn't change the
+    container's `scrollHeight` at all until `display: block` was also
+    added. `padding-bottom` was also bumped from 8rem to 10rem (the
+    footer measures ~145px, more than 8rem/128px was reserving).
+    Verified with real scrolling on `/advanced-search` down to the last
+    row, and spot-checked `/` and `/chat` for layout regressions
+    (`ChatPage` sizes and scrolls itself independently, so it's
+    unaffected by this change).
