@@ -69,6 +69,14 @@ def publications_by_gene_id(request):
 
 
 @api_view(["GET"])
+def orthologs_and_paralogs(request):
+    page, page_size = get_pagination(request)
+    gene_id = request.query_params.get("geneId", "")
+    relation = request.query_params.get("relation")
+    return Response(dao.get_orthologs_and_paralogs_of_gene(gene_id, page, page_size, relation))
+
+
+@api_view(["GET"])
 def see_also(request):
     page, page_size = get_pagination(request)
     gene_uri = request.query_params.get("geneUri", "")
