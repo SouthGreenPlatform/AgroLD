@@ -127,6 +127,28 @@ def types_union(subject: str, type_uris: Iterable[str]) -> str:
     return "union\n".join(clauses)
 
 
+# sio:SIO_000558 ("is orthologous to") and sio:SIO_000630 ("is paralogous
+# to"), from the SIO ontology's public OWL release -- both symmetric
+# properties, confirmed live to be asserted in both directions already.
+_ORTHOLOGY_RELATION_CLAUSES = {
+    "ortholog": '{ %s sio:SIO_000558 ?other . BIND("ortholog" AS ?Relation) }',
+    "paralog": '{ %s sio:SIO_000630 ?other . BIND("paralog" AS ?Relation) }',
+}
+
+
+def orthology_relation_block(subject: str, relation: str | None) -> str:
+    """Build the orthology/paralogy UNION branch(es) for `subject` (an
+    already-prefixed SPARQL term, e.g. "gene:" or "?gene"), restricted to
+    the requested relation ("ortholog" or "paralog"); any other value
+    (including None) returns both relations UNIONed together. Shared by
+    genes.dao and proteins.dao's Orthology-tab queries.
+    """
+    clause = _ORTHOLOGY_RELATION_CLAUSES.get(relation)
+    if clause:
+        return clause % subject
+    return " UNION ".join(c % subject for c in _ORTHOLOGY_RELATION_CLAUSES.values())
+
+
 # keyword_search's ?graph binding is the named graph a matched triple lives
 # in, e.g. http://purl.agrold.org/graph/species/3702 -- AgroLD stores each
 # species' data in its own graph, named after its NCBI Taxonomy id. Not every
@@ -135,7 +157,7 @@ def types_union(subject: str, type_uris: Iterable[str]) -> str:
 _SPECIES_GRAPH_RE = re.compile(r"^https?://purl\.agrold\.org/graph/species/(\d+)$")
 
 
-def _resolve_species_names(graph_iris: Iterable[str]) -> dict[str, str]:
+def resolve_species_names(graph_iris: Iterable[str]) -> dict[str, str]:
     """Resolve AgroLD per-species named-graph IRIs to their species' common
     name, via the NCBITaxon ontology's rdfs:label (e.g. graph
     .../species/3702 -> "Arabidopsis thaliana", confirmed against the
@@ -196,7 +218,7 @@ def keyword_search(keyword: str, type_uris: Iterable[str], page: int, page_size:
     rows = execute_select(query)
     # Show the species name instead of the raw graph IRI where resolvable
     # (frontend request: the "graph" column was unreadable to end users).
-    species_names = _resolve_species_names(row.get("graph") for row in rows)
+    species_names = resolve_species_names(row.get("graph") for row in rows)
     for row in rows:
         label = species_names.get(row.get("graph"))
         if label:

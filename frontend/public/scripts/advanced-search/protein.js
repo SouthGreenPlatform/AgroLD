@@ -3,18 +3,19 @@ var protein = {
     currentQtlPage : 0,
     currentOntologyPage : 0,
     currentOrthologyPage : 0,
+    currentOrthologyRelation : "",
     html:'<nav id="proteinPage" class="nav nav-tabs flex-column flex-sm-row advs">\
                 <div id="geneContainer">\
                     <span id="genePageBtns" class="pageNavBtns"><a class="flex-sm-fill text-sm-center nav-link active o-geneResult" href="javascript:void(0)" id="gene"> is encoded by </a></span>\
+                </div>\
+                <div id="orthologyContainer">\
+                    <span id="orthologyPageBtns" class="pageNavBtns"><a class="flex-sm-fill text-sm-center nav-link active o-orthologyResult" href="javascript:void(0)" id="orthology"> Orthology </a></span>\
                 </div>\
                 <div id="qtlContainer">\
                     <span id="qtlPageBtns" class="pageNavBtns"><a class="flex-sm-fill text-sm-center nav-link active o-qtlResult" href="javascript:void(0)" id="qtl"> QTL</a></span>\
                 </div>\
                 <div id="ontologyContainer">\
                     <span id="ontologyPageBtns" class="pageNavBtns"><a class="flex-sm-fill text-sm-center nav-link active o-ontologyResult" href="javascript:void(0)" id="ontology"> Ontology </a></span>\
-                </div>\
-                <div id="orthologyContainer">\
-                    <span id="orthologyPageBtns" class="pageNavBtns"><a class="flex-sm-fill text-sm-center nav-link active o-orthologyResult" href="javascript:void(0)" id="orthology"> Orthology </a></span>\
                 </div>\
                 <div id="graphViewContainer">\
                        <span id="graphViewPageBtns"><a class="flex-sm-fill text-sm-center nav-link o-graphViewResult" href="javascript:void(0)" id="graphView"> View as graph </a></span>\
@@ -24,9 +25,9 @@ var protein = {
                 </div>\
             </nav>\
         <div id="geneResult" class="o-panel o-active"></div>\
+        <div id="orthologyResult" class="o-panel"></div>\
         <div id="qtlResult" class="o-panel"></div>\
         <div id="ontologyResult" class="o-panel"></div>\
-        <div id="orthologyResult" class="o-panel"></div>\
         <div class="o-panel" id="graphViewResult"></div>\
         <div id="publicationResult" class="o-panel"></div>',
 uri: "",
@@ -124,11 +125,16 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', \"\") AS ?Id) \
         var resultId = "orthologyResult";
         displayHoldMessage("#" + resultId);
         var tthis=this;
-        fetchApiJSON("/proteins/orthologs-paralogs/?proteinId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page)
+        var url = "/proteins/orthologs-paralogs/?proteinId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page;
+        if (this.currentOrthologyRelation) {
+            url += "&relation=" + encodeURIComponent(this.currentOrthologyRelation);
+        }
+        fetchApiJSON(url)
             .then(function (rows) {
                 buildResultTable(rows, resultId);
                 tthis.displayInformation(rows, page, resultId, "searchOrthologsAndParalogs");
                 processHtmlResult(type);
+                renderOrthologyRelationFilter(tthis, resultId);
             });
     },
     searchPublications:function() {

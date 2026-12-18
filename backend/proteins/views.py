@@ -50,4 +50,5 @@ def publications_by_protein_id(request):
 def orthologs_and_paralogs(request):
     page, page_size = get_pagination(request)
     protein_id = request.query_params.get("proteinId", "")
-    return Response(dao.get_orthologs_and_paralogs_of_protein(protein_id, page, page_size))
+    relation = request.query_params.get("relation")
+    return Response(dao.get_orthologs_and_paralogs_of_protein(protein_id, page, page_size, relation))

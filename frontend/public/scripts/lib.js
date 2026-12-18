@@ -474,6 +474,34 @@ function processHtmlResult(entitiesType) {
     $(currentTable).addClass("complete");
 }
 //'PREFIX uri:<' + $(a).text() + '>\nSELECT ?property ?hasValue ?isValueOf\nWHERE {\n  { uri: ?property ?hasValue }\n  UNION\n  { ?isValueOf ?property uri:}\n}'
+
+// Shared by gene.js and protein.js's Orthology tab: a relation (ortholog/
+// paralog) filter dropdown, re-rendered above the result table on every
+// fetch since buildResultTable() replaces the whole panel's content.
+// `entity` is the gene/protein object itself (its searchOrthologsAndParalogs
+// method and currentOrthologyRelation state), so this works for either caller
+// without needing to know which one it is.
+function renderOrthologyRelationFilter(entity, resultId) {
+    var current = entity.currentOrthologyRelation || "";
+    var options = [["", "All"], ["ortholog", "Ortholog"], ["paralog", "Paralog"]];
+    var select = $('<select class="form-control" style="width:auto;display:inline-block;"></select>');
+    options.forEach(function (opt) {
+        var option = $("<option></option>").attr("value", opt[0]).text(opt[1]);
+        if (opt[0] === current) {
+            option.prop("selected", true);
+        }
+        select.append(option);
+    });
+    select.on("change", function () {
+        entity.currentOrthologyRelation = $(this).val();
+        entity.searchOrthologsAndParalogs(0);
+    });
+    $("#" + resultId).prepend(
+        $('<div style="margin-bottom: 10px;"></div>')
+            .append('<label style="margin-right: 8px;">Relation: </label>')
+            .append(select)
+    );
+}
 /**
  * Gestion de la pagination au niveau de l'outil de recherche.
  * @param {type} nbResults

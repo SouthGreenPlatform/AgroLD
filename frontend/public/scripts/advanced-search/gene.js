@@ -3,6 +3,7 @@ var gene = {
   currentPathwayPage: 0,
   currentPublicationPage: 0,
   currentOrthologyPage: 0,
+  currentOrthologyRelation: "",
   uri: "",
   getDescription: function (uri) {
     this.uri = uri;
@@ -92,11 +93,16 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
     var resultId = "orthologyResult";
     displayHoldMessage("#" + resultId);
     var tthis = this;
-    fetchApiJSON("/genes/orthologs-paralogs/?geneId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page)
+    var url = "/genes/orthologs-paralogs/?geneId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page;
+    if (this.currentOrthologyRelation) {
+      url += "&relation=" + encodeURIComponent(this.currentOrthologyRelation);
+    }
+    fetchApiJSON(url)
       .then(function (rows) {
         buildResultTable(rows, resultId);
         tthis.displayInformation(rows, page, resultId, "searchOrthologsAndParalogs");
         processHtmlResult(type);
+        renderOrthologyRelationFilter(tthis, resultId);
       });
   },
   searchOntologicalTerms: function () {
@@ -138,6 +144,9 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
                    <div id="proteinContainer">\
                        <span id="proteinPageBtns" class="pageNavBtns"><a class="flex-sm-fill text-sm-center nav-link active o-proteinResult" href="javascript:void(0)" id="protein"> Proteins </a></span>\
                    </div>\
+                   <div id="orthologyContainer">\
+                       <span id="orthologyPageBtns" class="pageNavBtns"><a class="flex-sm-fill text-sm-center nav-link o-orthologyResult" href="javascript:void(0)" id="orthology"> Orthology </a></span>\
+                   </div>\
                    <div id="pathwayContainer">\
                        <span id="pathwayPageBtns" class="pageNavBtns"><a class="flex-sm-fill text-sm-center nav-link o-pathwayResult" href="javascript:void(0)" id="pathway"> Pathways </a></span>\
                    </div>\
@@ -146,9 +155,6 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
                    </div>\
                    <div id="ontologyContainer">\
                        <span id="ontologyPageBtns"><a class="flex-sm-fill text-sm-center nav-link o-ontologyResult" href="javascript:void(0)" id="ontology"> Terms associated </a></span>\
-                   </div>\
-                   <div id="orthologyContainer">\
-                       <span id="orthologyPageBtns" class="pageNavBtns"><a class="flex-sm-fill text-sm-center nav-link o-orthologyResult" href="javascript:void(0)" id="orthology"> Orthology </a></span>\
                    </div>\
                    <div id="graphViewContainer">\
                        <span id="graphViewPageBtns"><a class="flex-sm-fill text-sm-center nav-link o-graphViewResult" href="javascript:void(0)" id="graphView"> View as graph </a></span>\
@@ -161,10 +167,10 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
                    </div>\
                </nav>\
                <div class="o-panel o-active" id="proteinResult"></div>\
+               <div class="o-panel" id="orthologyResult"></div>\
                <div class="o-panel" id="pathwayResult"></div>\
                <div class="o-panel" id="publicationResult"></div>\
                <div class="o-panel" id="ontologyResult"></div>\
-               <div class="o-panel" id="orthologyResult"></div>\
                <div class="o-panel" id="graphViewResult"></div>\
                <div class="o-panel" id="expressionResult"></div>\
                <div class="o-panel" id="moreInfosResult"></div>'

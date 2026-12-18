@@ -13,7 +13,14 @@ from core.external_services import (
     get_publications_from_europepmc_by_pmids,
     sort_publications_by_year_desc,
 )
-from core.sparql_client import add_limit_offset, execute_select, keyword_search, types_union
+from core.sparql_client import (
+    add_limit_offset,
+    execute_select,
+    keyword_search,
+    orthology_relation_block,
+    resolve_species_names,
+    types_union,
+)
 from core.sparql_safety import validate_iri, validate_token
 
 GENE_TYPE_URI = "http://purl.agrold.org/resource/Gene"
@@ -219,29 +226,47 @@ def get_publications_of_gene_by_label(gene_id: str) -> list[dict]:
     return sort_publications_by_year_desc(results)
 
 
-def get_orthologs_and_paralogs_of_gene(gene_id: str, page: int, page_size: int) -> list[dict]:
+def get_orthologs_and_paralogs_of_gene(
+    gene_id: str, page: int, page_size: int, relation: str | None = None
+) -> list[dict]:
     """Orthologous and paralogous genes, via sio:SIO_000558 (is orthologous
     to) and sio:SIO_000630 (is paralogous to). Both are symmetric properties
     and confirmed live to be asserted in both directions already (not
     relying on reasoning), so a single subject-bound query is enough.
+
+    `relation` optionally restricts to just "ortholog" or "paralog"; any
+    other value (including None) returns both. The related gene's species
+    is resolved from the named graph its own rdfs:label lives in (the
+    orthology/paralogy triple itself lives in a dedicated, not
+    species-specific graph: http://purl.agrold.org/graph/compara/orthology,
+    confirmed live) via the same NCBITaxon lookup keyword_search uses.
     """
     gene_id = validate_token(gene_id, field="geneId")
     query = (
         "PREFIX sio:<http://semanticscience.org/resource/>\n"
         "PREFIX rdfs:<http://www.w3.org/2000/01/rdf-schema#>\n"
         f"PREFIX gene: <http://purl.agrold.org/resource/{gene_id}>\n"
-        "SELECT DISTINCT ?Id ?Name ?Relation (?other AS ?URI)\n"
+        "SELECT DISTINCT ?Id ?Name ?Relation ?g (?other AS ?URI)\n"
         "WHERE {\n"
-        "  { gene: sio:SIO_000558 ?other . BIND(\"ortholog\" AS ?Relation) }\n"
-        "  UNION\n"
-        "  { gene: sio:SIO_000630 ?other . BIND(\"paralog\" AS ?Relation) }\n"
-        "  OPTIONAL { ?other rdfs:label ?Name }\n"
+        f"  {orthology_relation_block('gene:', relation)}\n"
+        "  OPTIONAL { GRAPH ?g { ?other rdfs:label ?Name } }\n"
         "  BIND(REPLACE(str(?other), '^.*(#|/)', \"\") AS ?Id)\n"
         "}\n"
         "ORDER BY ?Relation ?Name"
     )
     query = add_limit_offset(query, page, page_size)
-    return execute_select(query)
+    rows = execute_select(query)
+    species_names = resolve_species_names(row.get("g") for row in rows)
+    return [
+        {
+            "Id": row.get("Id"),
+            "Name": row.get("Name"),
+            "Relation": row.get("Relation"),
+            "Species": species_names.get(row.get("g"), ""),
+            "URI": row.get("URI"),
+        }
+        for row in rows
+    ]
 
 
 def get_see_also_by_uri(gene_uri: str, page: int, page_size: int) -> list[dict]:
