@@ -5,12 +5,16 @@ Ported from agrold.webservices.dao.ProteinDAO.
 """
 from __future__ import annotations
 
+import re
+
 from core.external_services import (
-    get_publications_from_europepmc_by_label,
+    get_publications_from_europepmc_by_pmids,
     sort_publications_by_year_desc,
 )
 from core.sparql_client import add_limit_offset, execute_select, keyword_search
 from core.sparql_safety import escape_literal, token_as_regex, validate_token
+
+PUBMED_ID_RE = re.compile(r"pubmed/(\d+)$")
 
 PROTEIN_TYPE_URI = "http://purl.obolibrary.org/obo/SO_0000104"
 PROTEIN_TYPE_URI2 = "http://purl.agrold.org/vocabulary/Protein"
@@ -93,24 +97,26 @@ def get_proteins_id_associated_with_onto_id(onto_id: str, page: int, page_size: 
 
 def get_proteins_associated_with_qtl(qtl_id: str, page: int, page_size: int) -> list[dict]:
     qtl_id = validate_token(qtl_id, field="qtlId")
+    # hasTrait, not has_trait (confirmed live: the snake_case variant has
+    # zero triples), and no GRAPH restriction -- same fixes as the mirror
+    # function, qtls.get_qtls_associated_with_protein_id. The `qtl:` IRI
+    # (http://www.identifiers.org/gramene.qtl/{id}) is unverified and left
+    # as-is: every QTL id seen live in this app actually resolves under
+    # http://purl.agrold.org/resource/qtaro.qtl/{id} instead, so this
+    # function may still return nothing until that's confirmed and fixed
+    # too -- out of scope here pending that check.
     query = (
         "BASE <http://purl.agrold.org/>\n"
         "PREFIX rdfs:<http://www.w3.org/2000/01/rdf-schema#>\n"
         "PREFIX vocab:<vocabulary/>\n"
-        "PREFIX graph1:<protein.annotations>\n"
-        "PREFIX graph2:<qtl.annotations>\n"
         f"PREFIX qtl: <http://www.identifiers.org/gramene.qtl/{qtl_id}>\n"
         "\n"
         "SELECT distinct ?Id ?Name (?protein AS ?URI) \n"
         "WHERE {\n"
-        " GRAPH graph1: {\n"
-        "  ?protein vocab:has_trait ?to.\n"
+        "  ?protein vocab:hasTrait ?to.\n"
         "  ?protein rdfs:label ?Name.\n"
-        "    BIND(REPLACE(str(?protein), '^.*(#|/)', \"\") AS ?Id) .\n"
-        " }\n"
-        " GRAPH graph2: {\n"
-        "  qtl: vocab:has_trait ?to.\n"
-        " }\n"
+        "  BIND(REPLACE(str(?protein), '^.*(#|/)', \"\") AS ?Id) .\n"
+        "  qtl: vocab:hasTrait ?to.\n"
         "}\n"
         "ORDER BY ?Name"
     )
@@ -120,13 +126,17 @@ def get_proteins_associated_with_qtl(qtl_id: str, page: int, page_size: int) -> 
 
 def get_proteins_encoded_by_gene(gene_id: str, page: int, page_size: int) -> list[dict]:
     gene_id = validate_token(gene_id, field="geneId")
+    # vocab:encodes has zero triples in the live store (same finding as
+    # genes.get_genes_encoding_protein) -- the real predicate is the SIO
+    # ontology's "is encoded by" property (87k+ triples, confirmed live).
     query = (
         "BASE <http://purl.agrold.org/>\n"
         "PREFIX vocab: <vocabulary/>\n"
+        "PREFIX sio:<http://semanticscience.org/resource/>\n"
         f"PREFIX gene: <http://purl.agrold.org/resource/{gene_id}>\n"
         "SELECT DISTINCT ?Id ?Name group_concat(distinct ?d;separator=\"; \") as ?Description (?protein AS ?URI)\n"
         "WHERE{\n"
-        "  gene: vocab:encodes ?protein.\n"
+        "  gene: sio:SIO_010078 ?protein.\n"
         "  ?protein rdfs:label ?Name.\n"
         "  OPTIONAL {?protein vocab:description ?d}\n"
         "  BIND(REPLACE(str(?protein), '^.*(#|/)', \"\") AS ?Id) .\n"
@@ -159,7 +169,26 @@ def get_protein_labels(protein_id: str) -> set[str]:
 
 
 def get_publications_of_protein_by_id(protein_id: str) -> list[dict]:
-    results: list[dict] = []
-    for label in get_protein_labels(protein_id):
-        results.extend(get_publications_from_europepmc_by_label(label))
+    """Publications linked to this protein via its own dcterms:references
+    triples (AgroLD's real links), enriched with metadata from EuropePMC --
+    which only stores the PubMed id, not the title/authors/journal/year the
+    frontend displays. Replaces the previous free-text EuropePMC search by
+    protein label/name, which doesn't reflect AgroLD's own publication links
+    at all.
+    """
+    protein_id = validate_token(protein_id, field="proteinId")
+    query = (
+        "PREFIX dcterms:<http://purl.org/dc/terms/>\n"
+        f"PREFIX protein: <http://purl.uniprot.org/uniprot/{protein_id}>\n"
+        "SELECT DISTINCT ?pub WHERE {\n"
+        "  protein: dcterms:references ?pub.\n"
+        "}"
+    )
+    rows = execute_select(query)
+    pmids = {
+        match.group(1)
+        for row in rows
+        if (match := PUBMED_ID_RE.search(row.get("pub", "") or ""))
+    }
+    results = get_publications_from_europepmc_by_pmids(pmids)
     return sort_publications_by_year_desc(results)

@@ -6,8 +6,11 @@ function mirrors its Java counterpart's SPARQL text as closely as possible.
 """
 from __future__ import annotations
 
+import re
+
 from core.external_services import (
     get_publications_from_europepmc_by_label,
+    get_publications_from_europepmc_by_pmids,
     sort_publications_by_year_desc,
 )
 from core.sparql_client import add_limit_offset, execute_select, keyword_search, types_union
@@ -16,6 +19,8 @@ from core.sparql_safety import validate_iri, validate_token
 GENE_TYPE_URI = "http://purl.agrold.org/resource/Gene"
 GENE_TYPE_URI2 = "http://purl.agrold.org/vocabulary/Gene"
 TYPE_URIS = [GENE_TYPE_URI, GENE_TYPE_URI2]
+
+PUBMED_ID_RE = re.compile(r"pubmed/(\d+)$")
 
 
 def get_genes(page: int, page_size: int) -> list[dict]:
@@ -66,15 +71,21 @@ def get_genes_by_pathway_id(pathway_id: str, page: int, page_size: int) -> list[
 
 def get_genes_encoding_protein(protein_id: str, page: int, page_size: int) -> list[dict]:
     protein_id = validate_token(protein_id, field="proteinId")
+    # vocab:encodes has zero triples in the live store (confirmed via a
+    # direct COUNT against the production endpoint) -- the gene->protein
+    # relation is actually asserted with the SIO ontology's "is encoded by"
+    # property, in the opposite direction (gene SIO_010078 protein), which
+    # does hold data (87k+ triples, confirmed live).
     query = (
         "BASE <http://purl.agrold.org/>\n"
         "PREFIX vocab: <vocabulary/>\n"
         "PREFIX rdfs:<http://www.w3.org/2000/01/rdf-schema#>\n"
+        "PREFIX sio:<http://semanticscience.org/resource/>\n"
         f"PREFIX protein: <http://purl.uniprot.org/uniprot/{protein_id}>\n"
         "SELECT DISTINCT ?Id group_concat(distinct ?Name;separator=\"; \") as ?Names "
         "group_concat(distinct ?d;separator=\"; \") as ?Description (?gene AS ?URI)\n"
         "WHERE{\n"
-        "  ?gene vocab:encodes protein:.\n"
+        "  ?gene sio:SIO_010078 protein:.\n"
         "  OPTIONAL{?gene rdfs:label ?Name.}\n"
         "  OPTIONAL{?gene vocab:description ?d}\n"
         "  BIND(REPLACE(str(?gene), '^.*(#|/)', \"\") AS ?Id) .\n"
@@ -165,29 +176,37 @@ def get_gene_labels(gene_id: str) -> set[str]:
 
 
 def get_publications_of_gene_by_id(gene_id: str, page: int, page_size: int) -> list[dict]:
-    """Publications referencing a gene, via a dedicated RAP-DB cross-reference query."""
+    """Publications for a gene's encoded protein(s), via sio:SIO_010078
+    (encodes) + the protein's own dcterms:references triples.
+
+    The previous query restricted itself to the rapdb named graph and
+    bridged gene->mRNA->publication (vocab:develops_from/SIO_010081 +
+    dcterms:references on the mRNA) -- that path returns nothing for genes
+    outside rapdb, and even inside it, the real dcterms:references triples
+    are asserted on the protein, not the mRNA. EuropePMC only stores the
+    PubMed id, not the title/authors/journal/year the frontend displays,
+    so each id found this way is enriched via get_publications_from_europepmc_by_pmids.
+    """
     gene_id = validate_token(gene_id, field="geneId")
     query = (
         "BASE <http://purl.agrold.org/>\n"
-        "PREFIX rdf:<http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n"
-        "PREFIX rdfs:<http://www.w3.org/2000/01/rdf-schema#>\n"
-        "PREFIX graph:<rapdb>\n"
-        "PREFIX vocab:<vocabulary/>\n"
-        "PREFIX res:<resource/>\n"
-        "\n"
-        "SELECT DISTINCT ?publication\n"
-        "WHERE {\n"
-        "graph graph: {\n"
-        "    ?mRNA vocab:develops_from|res:SIO_010081 ?gene;\n"
-        "	<http://purl.org/dc/terms/references> ?publication.\n"
-        f"{types_union('?gene', TYPE_URIS)}"
-        "    BIND(REPLACE(str(?gene), '^.*(#|/)', \"\") AS ?geneId) .\n"
-        f"    FILTER(str(?geneId) = '{gene_id}') .\n"
-        "}\n"
+        "PREFIX sio:<http://semanticscience.org/resource/>\n"
+        "PREFIX dcterms:<http://purl.org/dc/terms/>\n"
+        f"PREFIX gene: <http://purl.agrold.org/resource/{gene_id}>\n"
+        "SELECT DISTINCT ?pub WHERE {\n"
+        "  gene: sio:SIO_010078 ?protein.\n"
+        "  ?protein dcterms:references ?pub.\n"
         "}"
     )
     query = add_limit_offset(query, page, page_size)
-    return execute_select(query)
+    rows = execute_select(query)
+    pmids = {
+        match.group(1)
+        for row in rows
+        if (match := PUBMED_ID_RE.search(row.get("pub", "") or ""))
+    }
+    results = get_publications_from_europepmc_by_pmids(pmids)
+    return sort_publications_by_year_desc(results)
 
 
 def get_publications_of_gene_by_label(gene_id: str) -> list[dict]:
