@@ -4,6 +4,7 @@ var protein = {
     currentOntologyPage : 0,
     currentOrthologyPage : 0,
     currentOrthologyRelation : "",
+    hiddenGraphRelations : [],
     html:'<nav id="proteinPage" class="nav nav-tabs flex-column flex-sm-row advs">\
                 <div id="geneContainer">\
                     <span id="genePageBtns" class="pageNavBtns"><a class="flex-sm-fill text-sm-center nav-link active o-geneResult" href="javascript:void(0)" id="gene"> is encoded by </a></span>\
@@ -78,7 +79,10 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', \"\") AS ?Id) \
         $("#graphView").attr("onclick", "invoke('callViewAsGraph')");
     },
         callViewAsGraph: function () {
-            viewAsGraph(this.uri, "graphViewResult");
+            var tthis = this;
+            viewAsGraph(this.uri, "graphViewResult", this.hiddenGraphRelations, function () {
+                renderGraphRelationFilter(tthis, "graphViewResult");
+            });
         },
     searchGenesEncodingProtein:function(page) {
         this.currentGenePage = page;

@@ -316,7 +316,13 @@ function EdgeData(sourceNode, targetNode, relationDisplay, relation, relationTyp
  */
 /////////////////////// Interaction with the knowledge base (webservice)
 
-function KnetmapsAdaptator() {
+function KnetmapsAdaptator(excludeRelations) {
+    // Local names of predicates (e.g. "SIO_000558") to leave out of the
+    // graph entirely -- both the relation (edge) and the concept node it
+    // would otherwise pull in. Used to let the "View as graph" tab filter
+    // out relation types that dominate the graph (e.g. orthologs/paralogs)
+    // and make it too dense to read.
+    this.excludeRelations = excludeRelations || [];
     this.DEFAULT_RELATION_SIZE = "1px";
     this.nbMaxDeLiens = 1000;
     this.describeBaseURL = WEB_APP_URL + "/api/describe4visualization/?pageSize="+this.nbMaxDeLiens+"&uri=";
@@ -543,6 +549,9 @@ function KnetmapsAdaptator() {
             var _type = this.extractConceptTypeName(entityData[i].type);
             
             var relationName = getIRILocalname(_property);
+            if (this.excludeRelations.indexOf(relationName) !== -1) {
+                continue;
+            }
             switch (relationName) {
                 case "type":
                     if (conceptType === undefined)
@@ -624,6 +633,20 @@ function KnetmapsAdaptator() {
         var tthis = this;
         //console.log(encodeURIComponent(conceptURI));
         return $.getJSON(tthis.describeBaseURL + encodeURIComponent(conceptURI), function (conceptData) {
+            // Counted *before* exclusion filtering, and with the same
+            // "does this row become a graph edge" condition processDescribe's
+            // default case uses below, so the relation-filter checkboxes
+            // (lib.js: renderGraphRelationFilter) can list every relation
+            // type actually present -- including ones currently excluded --
+            // with how many edges each contributes.
+            tthis.availableRelationCounts = {};
+            for (var i = 0; i < conceptData.length; i++) {
+                var relationName = getIRILocalname(conceptData[i].property);
+                var type = tthis.extractConceptTypeName(conceptData[i].type);
+                if (type && (type in tthis.KNETMAPS_STYLES.conceptStyle)) {
+                    tthis.availableRelationCounts[relationName] = (tthis.availableRelationCounts[relationName] || 0) + 1;
+                }
+            }
             tthis.processDescribe(conceptURI, conceptData);
         });
     };
