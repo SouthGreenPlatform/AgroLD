@@ -35,6 +35,15 @@ const variables = `
   YASR.plugins.table.defaults.datatable["lengthMenu"] = [[size1, size2, DEFAULT_PAGE_SIZE, -1], [size1, size2, DEFAULT_PAGE_SIZE, "All"]];
   YASR.plugins.table.defaults.fetchTitlesFromPreflabel = false;
   await addPlugin("/knetmaps/dist/js/knetmaps-lib.min.js");
+  // knetmaps-lib.min.js bundles its own jQuery UI build, which replaces
+  // window.$/jQuery's plugin registrations wholesale -- including
+  // Bootstrap's (loaded once in index.html, before any of this runs),
+  // silently wiping out $.fn.modal/.alert/.collapse/.dropdown/etc. Every
+  // "(display)"/"(Visualize)" click then threw "$(...).modal is not a
+  // function" the moment AdvancedSearchModal.vue tried to open the
+  // result modal. Re-run Bootstrap's script against the now-knetmaps'd
+  // $ to get those plugins back.
+  await addPlugin("/styles/bootstrap/js/bootstrap.min.js");
   await addPlugin("/scripts/lib.js", variables);
   await addPlugin("/scripts/search.js");
   await addPlugin("/knetmaps/dist/js/knetmaps.js");
