@@ -192,3 +192,36 @@ def get_publications_of_protein_by_id(protein_id: str) -> list[dict]:
     }
     results = get_publications_from_europepmc_by_pmids(pmids)
     return sort_publications_by_year_desc(results)
+
+
+def get_orthologs_and_paralogs_of_protein(protein_id: str, page: int, page_size: int) -> list[dict]:
+    """Orthologous and paralogous genes for this protein's encoding gene(s).
+
+    sio:SIO_000558 (is orthologous to) and sio:SIO_000630 (is paralogous to)
+    are only ever asserted between gene resources, never directly on a
+    protein (confirmed live: zero such triples on any protein URI). The
+    protein's gene(s) are reached the same way as the "is encoded by" tab
+    (sio:SIO_010078), but also via rdfs:seeAlso -- confirmed separately that
+    most genes only link to their protein this way, not through
+    sio:SIO_010078, so a protein whose gene uses only rdfs:seeAlso would
+    otherwise show no orthologs/paralogs at all even though its gene has
+    plenty.
+    """
+    protein_id = validate_token(protein_id, field="proteinId")
+    query = (
+        "PREFIX sio:<http://semanticscience.org/resource/>\n"
+        "PREFIX rdfs:<http://www.w3.org/2000/01/rdf-schema#>\n"
+        f"PREFIX protein: <http://purl.uniprot.org/uniprot/{protein_id}>\n"
+        "SELECT DISTINCT ?Id ?Name ?Relation (?other AS ?URI)\n"
+        "WHERE {\n"
+        "  { ?gene sio:SIO_010078 protein: } UNION { ?gene rdfs:seeAlso protein: }\n"
+        "  { ?gene sio:SIO_000558 ?other . BIND(\"ortholog\" AS ?Relation) }\n"
+        "  UNION\n"
+        "  { ?gene sio:SIO_000630 ?other . BIND(\"paralog\" AS ?Relation) }\n"
+        "  OPTIONAL { ?other rdfs:label ?Name }\n"
+        "  BIND(REPLACE(str(?other), '^.*(#|/)', \"\") AS ?Id)\n"
+        "}\n"
+        "ORDER BY ?Relation ?Name"
+    )
+    query = add_limit_offset(query, page, page_size)
+    return execute_select(query)

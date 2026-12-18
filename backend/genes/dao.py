@@ -219,6 +219,31 @@ def get_publications_of_gene_by_label(gene_id: str) -> list[dict]:
     return sort_publications_by_year_desc(results)
 
 
+def get_orthologs_and_paralogs_of_gene(gene_id: str, page: int, page_size: int) -> list[dict]:
+    """Orthologous and paralogous genes, via sio:SIO_000558 (is orthologous
+    to) and sio:SIO_000630 (is paralogous to). Both are symmetric properties
+    and confirmed live to be asserted in both directions already (not
+    relying on reasoning), so a single subject-bound query is enough.
+    """
+    gene_id = validate_token(gene_id, field="geneId")
+    query = (
+        "PREFIX sio:<http://semanticscience.org/resource/>\n"
+        "PREFIX rdfs:<http://www.w3.org/2000/01/rdf-schema#>\n"
+        f"PREFIX gene: <http://purl.agrold.org/resource/{gene_id}>\n"
+        "SELECT DISTINCT ?Id ?Name ?Relation (?other AS ?URI)\n"
+        "WHERE {\n"
+        "  { gene: sio:SIO_000558 ?other . BIND(\"ortholog\" AS ?Relation) }\n"
+        "  UNION\n"
+        "  { gene: sio:SIO_000630 ?other . BIND(\"paralog\" AS ?Relation) }\n"
+        "  OPTIONAL { ?other rdfs:label ?Name }\n"
+        "  BIND(REPLACE(str(?other), '^.*(#|/)', \"\") AS ?Id)\n"
+        "}\n"
+        "ORDER BY ?Relation ?Name"
+    )
+    query = add_limit_offset(query, page, page_size)
+    return execute_select(query)
+
+
 def get_see_also_by_uri(gene_uri: str, page: int, page_size: int) -> list[dict]:
     gene_uri = validate_iri(gene_uri, field="geneUri")
     query = (

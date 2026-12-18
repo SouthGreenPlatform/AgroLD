@@ -2,6 +2,7 @@ var gene = {
   currentProteinPage: 0,
   currentPathwayPage: 0,
   currentPublicationPage: 0,
+  currentOrthologyPage: 0,
   uri: "",
   getDescription: function (uri) {
     this.uri = uri;
@@ -33,6 +34,7 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
     $("#pathway").attr("onclick", "invoke('searchPathwayInWhichParticipatesGene'," + this.currentPathwayPage + ")");
     $("#publication").attr("onclick", "invoke('searchPublications'," + this.currentPublicationPage + ")");
     $("#ontology").attr("onclick", "invoke('searchOntologicalTerms'," + this.currentPublicationPage + ")");
+    $("#orthology").attr("onclick", "invoke('searchOrthologsAndParalogs'," + this.currentOrthologyPage + ")");
     $("#graphView").attr("onclick", "invoke('callViewAsGraph')");
     $("#expression").attr("onclick", "invoke('viewExpression')");
     $("#moreInfos").attr("onclick", "invoke('searchMoreInformations')");
@@ -84,6 +86,19 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
         tthis.displayInformation(rows, page, resultId, "searchPublications");
       });
   },
+  searchOrthologsAndParalogs: function (page) {
+    this.currentOrthologyPage = page;
+    var type = "gene"; // orthologs/paralogs are always Gene entities
+    var resultId = "orthologyResult";
+    displayHoldMessage("#" + resultId);
+    var tthis = this;
+    fetchApiJSON("/genes/orthologs-paralogs/?geneId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page)
+      .then(function (rows) {
+        buildResultTable(rows, resultId);
+        tthis.displayInformation(rows, page, resultId, "searchOrthologsAndParalogs");
+        processHtmlResult(type);
+      });
+  },
   searchOntologicalTerms: function () {
     // get Gene Ontology annotations from Gramene, merged with AgroLD's own
     var type = "ontology";
@@ -132,6 +147,9 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
                    <div id="ontologyContainer">\
                        <span id="ontologyPageBtns"><a class="flex-sm-fill text-sm-center nav-link o-ontologyResult" href="javascript:void(0)" id="ontology"> Terms associated </a></span>\
                    </div>\
+                   <div id="orthologyContainer">\
+                       <span id="orthologyPageBtns" class="pageNavBtns"><a class="flex-sm-fill text-sm-center nav-link o-orthologyResult" href="javascript:void(0)" id="orthology"> Orthology </a></span>\
+                   </div>\
                    <div id="graphViewContainer">\
                        <span id="graphViewPageBtns"><a class="flex-sm-fill text-sm-center nav-link o-graphViewResult" href="javascript:void(0)" id="graphView"> View as graph </a></span>\
                    </div>\
@@ -146,6 +164,7 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
                <div class="o-panel" id="pathwayResult"></div>\
                <div class="o-panel" id="publicationResult"></div>\
                <div class="o-panel" id="ontologyResult"></div>\
+               <div class="o-panel" id="orthologyResult"></div>\
                <div class="o-panel" id="graphViewResult"></div>\
                <div class="o-panel" id="expressionResult"></div>\
                <div class="o-panel" id="moreInfosResult"></div>'

@@ -44,3 +44,10 @@ def proteins_encoded_by_gene(request):
 def publications_by_protein_id(request):
     protein_id = request.query_params.get("proteinId", "")
     return Response(dao.get_publications_of_protein_by_id(protein_id))
+
+
+@api_view(["GET"])
+def orthologs_and_paralogs(request):
+    page, page_size = get_pagination(request)
+    protein_id = request.query_params.get("proteinId", "")
+    return Response(dao.get_orthologs_and_paralogs_of_protein(protein_id, page, page_size))

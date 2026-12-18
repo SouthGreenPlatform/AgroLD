@@ -9,4 +9,5 @@ urlpatterns = [
     path("associated-with-qtl/", views.proteins_associated_with_qtl, name="proteins-associated-with-qtl"),
     path("encoded-by-gene/", views.proteins_encoded_by_gene, name="proteins-encoded-by-gene"),
     path("publications/", views.publications_by_protein_id, name="proteins-publications"),
+    path("orthologs-paralogs/", views.orthologs_and_paralogs, name="proteins-orthologs-paralogs"),
 ]
