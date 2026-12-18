@@ -27,6 +27,18 @@ var protein = {
 uri: "",
         getDescription: function(uri){
             this.uri = uri;
+            // ?Description used to be required (no OPTIONAL), unlike every
+            // other entity type's getDescription() (gene.js, qtl.js,
+            // pathway.js, ontology.js all wrap their equivalent clause in
+            // OPTIONAL or a UNION-with-empty-default). Since many real
+            // proteins have no agrold:description triple, that made the
+            // whole row -- including ?Id, which only needs string-parsing
+            // the URI and doesn't actually depend on a description existing
+            // -- vanish for them. The modal's success handler then hit its
+            // "not found" branch, which called ModalContext.notFound() (not
+            // a real function anywhere in this app) and threw, aborting
+            // before the tab click handlers were ever wired up: every
+            // "(display)" tab stayed blank for any such protein.
             var sparql = 'PREFIX agrold:<http://www.southgreen.fr/agrold/vocabulary/> \
 PREFIX rdfs:<http://www.w3.org/2000/01/rdf-schema#> \
 SELECT distinct  ?Id ?Name ?Description (?entity AS ?Uri) \
@@ -34,7 +46,7 @@ WHERE { \
   VALUES ?entity{ \
     <' + uri + '> \
   } \
-?entity agrold:description ?Description .  \
+OPTIONAL{?entity agrold:description ?Description .} \
 OPTIONAL{?entity rdfs:label ?Name .} \
 BIND(REPLACE(str(?entity), \'^.*(#|/)\', \"\") AS ?Id) \
 }';
