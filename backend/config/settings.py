@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 
+from corsheaders.defaults import default_headers
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -140,3 +141,11 @@ CORS_ALLOWED_ORIGINS = [
 # deployment.
 CORS_ALLOW_ALL_ORIGINS = os.environ.get(
     "CORS_ALLOW_ALL_ORIGINS", "true").lower() == "true"
+
+# The frontend's fetchApiJSON() (public/scripts/lib.js) always sends
+# ngrok-skip-browser-warning, needed only when API_BASE_URL points at an
+# ngrok tunnel -- but django-cors-headers' default allow-list doesn't
+# include it, so every request preflight-fails (CORS
+# HeaderDisallowedByPreflightResponse) even against a plain local/prod
+# backend, regardless of CORS_ALLOW_ALL_ORIGINS above.
+CORS_ALLOW_HEADERS = list(default_headers) + ["ngrok-skip-browser-warning"]
