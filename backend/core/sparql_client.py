@@ -127,6 +127,38 @@ def types_union(subject: str, type_uris: Iterable[str]) -> str:
     return "union\n".join(clauses)
 
 
+# keyword_search's ?graph binding is the named graph a matched triple lives
+# in, e.g. http://purl.agrold.org/graph/species/3702 -- AgroLD stores each
+# species' data in its own graph, named after its NCBI Taxonomy id. Not every
+# graph follows this convention (ontology/pathway graphs don't), so this is
+# matched rather than assumed.
+_SPECIES_GRAPH_RE = re.compile(r"^https?://purl\.agrold\.org/graph/species/(\d+)$")
+
+
+def _resolve_species_names(graph_iris: Iterable[str]) -> dict[str, str]:
+    """Resolve AgroLD per-species named-graph IRIs to their species' common
+    name, via the NCBITaxon ontology's rdfs:label (e.g. graph
+    .../species/3702 -> "Arabidopsis thaliana", confirmed against the
+    NCBITaxon_<id> OWL class Virtuoso already holds). Graphs that aren't a
+    species graph, or whose taxon id has no NCBITaxon entry, are left out of
+    the returned mapping; callers fall back to the raw graph IRI for those.
+    """
+    ids = sorted({match.group(1) for g in graph_iris if g and (match := _SPECIES_GRAPH_RE.match(g))})
+    if not ids:
+        return {}
+    values = " ".join(f'"{i}"' for i in ids)
+    query = (
+        "PREFIX rdfs:<http://www.w3.org/2000/01/rdf-schema#>\n"
+        "SELECT ?id ?label WHERE {\n"
+        f"  VALUES ?id {{ {values} }}\n"
+        '  BIND(IRI(CONCAT("http://purl.obolibrary.org/obo/NCBITaxon_", ?id)) AS ?taxon)\n'
+        "  ?taxon rdfs:label ?label .\n"
+        "}"
+    )
+    rows = execute_select(query)
+    return {f"http://purl.agrold.org/graph/species/{row['id']}": row["label"] for row in rows}
+
+
 def keyword_search(keyword: str, type_uris: Iterable[str], page: int, page_size: int) -> list[dict]:
     """Full-text keyword search across entities restricted to the given rdf:types.
 
@@ -161,4 +193,12 @@ def keyword_search(keyword: str, type_uris: Iterable[str], page: int, page_size:
         " order by desc (?sc * 3e-1 + sql:rnk_scale (<LONG::IRI_RANK> (?s1)))  "
     )
     query = add_limit_offset(query, page, page_size) + "}}}"
-    return execute_select(query)
+    rows = execute_select(query)
+    # Show the species name instead of the raw graph IRI where resolvable
+    # (frontend request: the "graph" column was unreadable to end users).
+    species_names = _resolve_species_names(row.get("graph") for row in rows)
+    for row in rows:
+        label = species_names.get(row.get("graph"))
+        if label:
+            row["graph"] = label
+    return rows
