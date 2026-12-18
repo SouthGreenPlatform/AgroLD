@@ -2,7 +2,6 @@
  * General definitions for the advanced search
  */
 
-var maxAuthorsLength = 100;
 var DEFAULT_PAGE_SIZE = 30; // limit number of results per page
 var sparqlEndpoint = SPAR_QL_ENDPOINT_URL;
 var holdMessage = '<center id="holdMessage"><img src="images/wait_animated.gif" alt="Please Wait!"/></center>';
@@ -342,10 +341,12 @@ function displayPublications(json, targetId) {
         $("#" + targetId).html("<ol></ol>");
         for (var i = 0; i < json.length; i++) {
             var urlv = "http://doi.org/" + json[i]["doi"];
-            var authors = json[i]["authorString"];
-            if (authors.length > maxAuthorsLength) {
-                authors = authors.substring(1, maxAuthorsLength) + ' ...';
-            }
+            var authorString = json[i]["authorString"] || "";
+            // Show only the first author, "et al." if there were others --
+            // authorString is "Last1 FM1, Last2 FM2, ..., LastN FMN.", so a
+            // comma after the first entry means there's at least a second author.
+            var firstAuthor = authorString.split(",")[0].trim();
+            var authors = authorString.indexOf(",") !== -1 ? firstAuthor + " et al." : firstAuthor;
             $("#" + targetId + " ol").append('<li id="paper' + i + '"><span>' + escapeHtml(authors) + ', " <b>' + escapeHtml(json[i]["title"]) + '</b> ", <i>' + escapeHtml(json[i]["journalTitle"]) + '</i>, ' + escapeHtml(json[i]["pubYear"]) + '</span></li>');
             $("#" + targetId + " ol li#paper" + i).append('<br><span>Available at: <a href="' + escapeHtml(urlv) + '" target="_blank">' + escapeHtml(urlv) + '</a></span>');
         }
