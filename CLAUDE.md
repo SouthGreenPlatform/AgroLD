@@ -425,6 +425,13 @@ lu via `python-dotenv` dans `config/settings.py`).
       maîtrisé côté code applicatif. Les autres onglets de la modale
       (Proteins, Pathways, Publications, Terms associated, Expression,
       See also) ne sont pas affectés.
+      **Piste à évaluer (suivi, pas encore commencé) : KnetMaps a été
+      repris et mis à jour par KnetMinerLegacy —
+      https://github.com/KnetMinerLegacy/knetmaps.js. Occasion de tester
+      une version plus récente pour voir si elle lève le conflit
+      jQuery/cytoscape ci-dessus (ou au moins expose un point
+      d'intégration plus propre que la variante `-nojquery`), avant de
+      chercher un contournement plus invasif côté AgroLD.**
     **Leçon tirée** : un correctif vérifié uniquement par lecture de
     code ou par un bypass JS (appeler directement une fonction plutôt
     que simuler un vrai clic utilisateur) peut masquer une régression
