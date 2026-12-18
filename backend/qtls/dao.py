@@ -48,7 +48,9 @@ def get_qtls(page: int, page_size: int) -> list[dict]:
         f"    LIMIT {page_size}\n"
         f"    OFFSET {page_size * page}\n"
         "  }\n"
-        "  OPTIONAL { ?qtl agrold:has_trait ?d }\n"
+        # hasTrait, not has_trait (snake_case variant has zero triples in
+        # the live store, confirmed via a direct COUNT against production).
+        "  OPTIONAL { ?qtl agrold:hasTrait ?d }\n"
         "}\n"
         "GROUP BY ?qtlId ?qtlName ?URI"
     )
@@ -92,24 +94,26 @@ def get_qtl_id_associated_with_onto_id(onto_id: str, page: int, page_size: int) 
 
 def get_qtls_associated_with_protein_id(protein_id: str, page: int, page_size: int) -> list[dict]:
     protein_id = validate_token(protein_id, field="proteinId")
+    # Two fixes over the original query, both confirmed live against
+    # production: (a) hasTrait, not has_trait (the snake_case variant has
+    # zero triples); (b) the GRAPH <.../protein.annotations> /
+    # <.../qtl.annotations> restriction -- the hasTrait triples actually
+    # live in per-species named graphs (e.g. .../graph/species/39947), not
+    # under these names, so the GRAPH-scoped query always returned nothing.
+    # Dropped in favor of querying the default (union) graph, matching how
+    # every other working association query in this codebase already does.
     query = (
         "BASE <http://purl.agrold.org/>\n"
         "PREFIX rdfs:<http://www.w3.org/2000/01/rdf-schema#>\n"
         "PREFIX vocab:<vocabulary/>\n"
-        "PREFIX graph1:<protein.annotations>\n"
-        "PREFIX graph2:<qtl.annotations>\n"
         f"PREFIX protein: <http://purl.uniprot.org/uniprot/{protein_id}>\n"
         "\n"
         "SELECT distinct ?Id ?Name (?qtl AS ?URI) \n"
         "WHERE {\n"
-        " GRAPH graph1: {\n"
-        "  protein: vocab:has_trait ?to.    \n"
-        " }\n"
-        " GRAPH graph2: {\n"
-        "  ?qtl vocab:has_trait ?to.\n"
+        "  protein: vocab:hasTrait ?to.\n"
+        "  ?qtl vocab:hasTrait ?to.\n"
         "  ?qtl rdfs:label ?Name.\n"
         "  BIND(REPLACE(str(?qtl), '^.*(#|/)', \"\") AS ?Id) .\n"
-        " }\n"
         "}\n"
         "ORDER BY ?Name"
     )

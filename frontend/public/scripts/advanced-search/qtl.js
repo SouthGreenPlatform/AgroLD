@@ -25,7 +25,7 @@ WHERE { \
 VALUES ?entity{ \
 <' + uri + '> \
 } \
-OPTIONAL{?entity agrold:has_trait ?d .}  \
+OPTIONAL{?entity agrold:hasTrait ?d .}  \
 OPTIONAL{?entity rdfs:label ?Name .} \
 BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
 }';

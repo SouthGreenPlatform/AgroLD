@@ -66,15 +66,21 @@ def get_genes_by_pathway_id(pathway_id: str, page: int, page_size: int) -> list[
 
 def get_genes_encoding_protein(protein_id: str, page: int, page_size: int) -> list[dict]:
     protein_id = validate_token(protein_id, field="proteinId")
+    # vocab:encodes has zero triples in the live store (confirmed via a
+    # direct COUNT against the production endpoint) -- the gene->protein
+    # relation is actually asserted with the SIO ontology's "is encoded by"
+    # property, in the opposite direction (gene SIO_010078 protein), which
+    # does hold data (87k+ triples, confirmed live).
     query = (
         "BASE <http://purl.agrold.org/>\n"
         "PREFIX vocab: <vocabulary/>\n"
         "PREFIX rdfs:<http://www.w3.org/2000/01/rdf-schema#>\n"
+        "PREFIX sio:<http://semanticscience.org/resource/>\n"
         f"PREFIX protein: <http://purl.uniprot.org/uniprot/{protein_id}>\n"
         "SELECT DISTINCT ?Id group_concat(distinct ?Name;separator=\"; \") as ?Names "
         "group_concat(distinct ?d;separator=\"; \") as ?Description (?gene AS ?URI)\n"
         "WHERE{\n"
-        "  ?gene vocab:encodes protein:.\n"
+        "  ?gene sio:SIO_010078 protein:.\n"
         "  OPTIONAL{?gene rdfs:label ?Name.}\n"
         "  OPTIONAL{?gene vocab:description ?d}\n"
         "  BIND(REPLACE(str(?gene), '^.*(#|/)', \"\") AS ?Id) .\n"

@@ -206,12 +206,18 @@ def get_onto_terms_associated_with_qtl(qtl_id: str, page: int, page_size: int) -
 
 def get_onto_terms_associated_with_protein(protein_id: str, page: int, page_size: int) -> list[dict]:
     protein_id = validate_token(protein_id, field="proteinId")
+    # No FROM clause here, unlike this file's other queries: it previously
+    # restricted the query to ONTOLOGY_GRAPHS (just the term-definition
+    # graph), but a protein's own classification triples (e.g. classifiedWith
+    # a GO term) live in its species' graph instead -- confirmed live that
+    # restricting to ONTOLOGY_GRAPHS alone always returned zero rows for a
+    # protein that does have GO associations. Querying the default (union)
+    # graph finds them regardless of which species graph they're actually in.
     query = (
         "BASE <http://www.southgreen.fr/agrold/>\n"
         "PREFIX rdfs:<http://www.w3.org/2000/01/rdf-schema#>\n"
         f"PREFIX protein: <http://purl.uniprot.org/uniprot/{protein_id}>\n"
         "SELECT DISTINCT ?Id (str(?Name) as ?Name) ?Association (?Concept AS ?URI)\n"
-        f"{_from_clauses()}"
         "WHERE\n"
         "{\n"
         "   protein: ?relation ?Concept.\n"
