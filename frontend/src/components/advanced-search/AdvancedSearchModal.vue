@@ -11,7 +11,23 @@ var MODAL_OPEN = 0;
 // below are attached to window explicitly as well, for those same
 // legacy scripts to reach them (see the window.* assignments further
 // down).
+// notFound() is called by every advanced-search/*.js getDescription()
+// (gene.js, protein.js, qtl.js, pathway.js, ontology.js) when its SPARQL
+// description lookup returns no row at all for the given URI -- it never
+// existed here, so calling it was a guaranteed TypeError that aborted the
+// rest of that success handler, including wiring up the tab click
+// handlers right after it: every tab in the modal stayed blank whenever
+// this branch was hit (see protein.js, which until recently hit it for
+// any protein lacking an agrold:description triple -- a required, not
+// optional, clause there, unlike every other entity type).
 window.ModalContext = window.ModalContext || { uri: null, ACTIVE: null };
+// Assigned unconditionally (not folded into the object literal above): on an
+// HMR reload in dev, window.ModalContext already exists, so the ||
+// short-circuits and a function added only inside that literal would never
+// actually get attached.
+window.ModalContext.notFound = function () {
+  $('.modal-title').html('<b>Entity not found</b>');
+};
 
 /**
  * we close the modal
