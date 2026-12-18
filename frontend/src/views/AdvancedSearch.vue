@@ -34,7 +34,31 @@ const variables = `
   YASR.plugins.table.defaults.datatable["pageLength"] = DEFAULT_PAGE_SIZE;
   YASR.plugins.table.defaults.datatable["lengthMenu"] = [[size1, size2, DEFAULT_PAGE_SIZE, -1], [size1, size2, DEFAULT_PAGE_SIZE, "All"]];
   YASR.plugins.table.defaults.fetchTitlesFromPreflabel = false;
-  await addPlugin("/knetmaps/dist/js/knetmaps-lib.min.js");
+  // knetmaps-lib.min.js bundles its own private jQuery (+ jQuery UI +
+  // a cytoscape jQuery plugin) and, as a classic (non-module) script,
+  // installs it as the new window.jQuery/$ -- clobbering Bootstrap's
+  // data-API dropdown/modal click delegates, which were wired (in
+  // index.html) against whatever jQuery was global at that time. Every
+  // "Filter by" dropdown click stopped opening the menu once this
+  // loaded (and running Bootstrap's script a second time afterwards,
+  // tried in an earlier version of this fix, made it worse: two
+  // separate Bootstrap copies each bound their own document click
+  // listener, so one click toggled the dropdown open and the other
+  // immediately toggled it closed again).
+  //
+  // knetmaps ships a -nojquery build for exactly this case: it expects
+  // (and reuses) the jQuery already on the page instead of bringing
+  // its own, which fixes the dropdown and the modal. The tradeoff:
+  // knetmaps.js (below) needs $.fn.cytoscape, which only the bundled
+  // jQuery provides -- with -nojquery, opening a result's "View as
+  // graph" tab throws "$(...).cytoscape is not a function" and never
+  // renders. Swapping window.jQuery back and forth with noConflict()
+  // around just the graph draw isn't done here (that call happens deep
+  // in knetmaps.js's own async cytoscape layout callbacks, not at one
+  // clean call site in our own code) -- so for now this keeps the
+  // dropdown and the modal working, at the cost of the graph tab
+  // specifically. See CLAUDE.md dette technique.
+  await addPlugin("/knetmaps/dist/js/knetmaps-lib-nojquery.min.js");
   await addPlugin("/scripts/lib.js", variables);
   await addPlugin("/scripts/search.js");
   await addPlugin("/knetmaps/dist/js/knetmaps.js");
