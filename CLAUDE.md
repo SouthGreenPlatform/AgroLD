@@ -1,442 +1,437 @@
-# AgroLD — guide technique
+# AgroLD — technical guide
 
-AgroLD est une plateforme de graphe de connaissances RDF (génomique des
-plantes : gènes, protéines, QTLs, pathways, termes d'ontologie) interrogée
-via SPARQL contre un triplestore Virtuoso. Instance de production :
-https://agrold.southgreen.fr/. Ce backend Django/DRF réécrit en Python le
-backend Java/JSP historique (`agrold.webservices.*`) ; les DAO gardent
-volontairement la même forme SPARQL que l'original, souvent avec des
-commentaires signalant les écarts et corrections.
+AgroLD is an RDF knowledge-graph platform (plant genomics: genes,
+proteins, QTLs, pathways, ontology terms) queried via SPARQL against a
+Virtuoso triplestore. Production instance:
+https://agrold.southgreen.fr/. This Django/DRF backend is a Python
+rewrite of the historical Java/JSP backend (`agrold.webservices.*`); the
+DAOs deliberately keep the same SPARQL shape as the original, often with
+comments flagging deviations and corrections.
 
-## Stack technique
+## Tech stack
 
-**Backend** (`backend/`, le seul code applicatif présent) :
-- Python 3.11, Django 4.2 LTS + Django REST Framework 3.14 (voir
-  `backend/requirements.txt` pour toutes les bornes de version). Django 4.2
-  est **hors support sécurité depuis avril 2026** (release notes : au moins
-  3 ans de correctifs après sa sortie du 3 avril 2023) — nous sommes le
-  14/12/2026, donc ce n'est plus une échéance à venir. Voir *Dette
-  technique* pour le détail des CVE concernées.
-- `drf-spectacular` pour le schéma OpenAPI (`/api/openapi.json`),
-  `django-cors-headers`, `SPARQLWrapper` pour l'accès SPARQL, `requests` pour
-  les intégrations externes, `gunicorn` en prod, `python-dotenv` pour charger
+**Backend** (`backend/`, the only application code present):
+- Python 3.11, Django 4.2 LTS + Django REST Framework 3.14 (see
+  `backend/requirements.txt` for all version bounds). Django 4.2 has
+  **been out of security support since April 2026** (release notes: at
+  least 3 years of patches after its 2023-04-03 release) — today is
+  2026-12-14, so this is no longer a future deadline. See *Technical
+  debt* for the CVE details.
+- `drf-spectacular` for the OpenAPI schema (`/api/openapi.json`),
+  `django-cors-headers`, `SPARQLWrapper` for SPARQL access, `requests`
+  for external integrations, `gunicorn` in prod, `python-dotenv` to load
   `.env`.
-- Pas de base de données relationnelle : `DATABASES = {}` dans
-  `config/settings.py`. ORM, admin et auth Django ne sont pas utilisés —
-  Django sert uniquement de couche HTTP/routage au-dessus de SPARQL.
-  Conséquence pour les tests : `django.test.TestCase` échoue
-  (`ImproperlyConfigured: settings.DATABASES is improperly configured`,
-  vérifié) car il tente d'ouvrir une transaction de test ; toute suite de
-  tests doit utiliser `django.test.SimpleTestCase` (ou mocker
-  `core.sparql_client.execute_select`) à la place.
-- Aucun test (`find . -iname '*test*'` ne retourne rien), aucun lockfile
-  (`requirements.txt` seul, pas de venv committé).
+- No relational database: `DATABASES = {}` in `config/settings.py`.
+  Django's ORM, admin and auth are unused — Django only serves as an
+  HTTP/routing layer on top of SPARQL. Consequence for tests:
+  `django.test.TestCase` fails (`ImproperlyConfigured:
+  settings.DATABASES is improperly configured`, verified) because it
+  tries to open a test transaction; any test suite must use
+  `django.test.SimpleTestCase` instead (or mock
+  `core.sparql_client.execute_select`).
+- No tests (`find . -iname '*test*'` returns nothing), no lockfile
+  (`requirements.txt` only, no committed venv).
 
-**Frontend** (`frontend/`) — **importé dans ce dépôt le 2026-12-17**
-(import à plat, sans historique, depuis
-https://github.com/SouthGreenPlatform/agrold-new-frontend@`SparQL-LLM`, qui
-était jusque-là la branche de travail active d'un dépôt séparé). L'ancien
-dépôt existe toujours sur GitHub, non archivé, laissé comme référence
-historique en attendant une décision :
+**Frontend** (`frontend/`) — **imported into this repo on 2026-12-17**
+(flat import, no history, from
+https://github.com/SouthGreenPlatform/agrold-new-frontend@`SparQL-LLM`,
+until then the active working branch of a separate repo). The old repo
+still exists on GitHub, not archived, left as historical reference
+pending a decision:
 - Vue 3.5 + Vite 6 + TypeScript + Vue Router 4 + Pinia, ESLint/oxlint +
-  Prettier, npm (`package-lock.json` présent).
-- Contient `src/views/ChatPage.vue`, `src/components/advanced-search/`,
+  Prettier, npm (`package-lock.json` present).
+- Contains `src/views/ChatPage.vue`, `src/components/advanced-search/`,
   `src/views/SparqlEditor.vue`.
 
-## Architecture & flux de données
+## Architecture & data flow
 
-Chaque app Django (`genes`, `proteins`, `qtls`, `pathways`, `ontologies`,
-`graphs`) suit le même pattern à trois couches :
+Each Django app (`genes`, `proteins`, `qtls`, `pathways`, `ontologies`,
+`graphs`) follows the same three-layer pattern:
 
 ```
-urls.py  →  views.py (@api_view DRF, lit les query params)  →  dao.py (construit le SPARQL, exécute, aplatit)
+urls.py  →  views.py (@api_view DRF, reads query params)  →  dao.py (builds SPARQL, executes, flattens)
 ```
 
-- `core/sparql_client.py` est le point d'entrée unique vers Virtuoso :
-  `execute_select`/`execute_select_raw` exécutent une requête via
-  `SPARQLWrapper`, avec un double timeout (timeout socket client +
-  paramètre `timeout` natif Virtuoso en ms, pour que Virtuoso abandonne
-  l'exécution lui-même). `flatten_bindings` aplatit le JSON SPARQL-Results
-  en `list[dict]`. Helpers partagés : `add_limit_offset` (pagination SPARQL),
-  `types_union` (filtre multi-`rdf:type`), `keyword_search` (recherche
-  plein texte Virtuoso via `bif:contains`).
-- Les requêtes SPARQL sont construites par **concaténation/f-string** dans
-  chaque `dao.py` : pas de requêtes paramétrées, pas d'échappement des
-  valeurs utilisateur avant insertion dans le texte SPARQL (voir
-  *Dette technique* ci-dessous — c'est le point le plus important à
-  connaître avant de toucher à un DAO).
-- Pagination : convention héritée de l'app Java, `page` (numéro de page,
-  défaut 0) et `pageSize` (défaut 10) — gérée par `core/pagination.py`, pas
-  par le paginator DRF standard (`DEFAULT_PAGINATION_CLASS = None`).
-- Proxy SPARQL ouvert : `GET /api/sparql/?query=<SPARQL>&timeout=<ms>`
-  (`graphs/views.py:sparql_proxy`) exécute **telle quelle** une requête
-  SPARQL fournie par le client contre Virtuoso, sans authentification ni
-  restriction au type `SELECT`. Volontaire (parité avec l'API Java
-  d'origine, qui était déjà entièrement ouverte), mais à garder en tête.
-- `POST /api/llm/` est la seule fonctionnalité sans équivalent legacy :
-  `llm/services.py` choisit un provider (`anthropic`/`openai`/`none` via
-  `LLM_PROVIDER`), détecte une entité AgroLD dans le message (URI littérale,
-  ou recherche mot-clé via `keyword_search`), récupère sa Concise Bounded
-  Description (`graphs.dao.get_iri_description`) pour enrichir le prompt
-  système, puis appelle l'API REST du provider directement avec `requests`
-  (pas de SDK officiel). Cet endpoint n'a ni auth ni throttling DRF
-  (`DEFAULT_THROTTLE_CLASSES` absent) : n'importe qui peut consommer
-  `LLM_API_KEY` sans limite. Le champ `history[].role` vient du client sans
-  validation — côté `_generate_openai`, un appelant peut donc injecter un
-  message `role: "system"` dans la conversation envoyée au provider.
-- Pas d'authentification nulle part (`DEFAULT_AUTHENTICATION_CLASSES = []`,
-  `AllowAny` partout) et CORS ouvert par défaut
-  (`CORS_ALLOW_ALL_ORIGINS=true`) : l'API ne sert que des données publiques
-  en lecture seule, même surface que l'app d'origine.
-- **Le frontend ne passe pas entièrement par ce backend.** Son
-  `.env.example` définit `VITE_API_BASE_URL` (cette
-  API Django, défaut `http://localhost:8000`) mais aussi
-  `VITE_SPARQL_ENDPOINT_URL` : le SPARQL Editor et les mini-descriptions
-  des modales d'Advanced Search interrogent **directement** Virtuoso
-  depuis le navigateur, en contournant `/api/sparql/` et
-  `/api/describe/`. `VITE_FACETED_URL`/`VITE_REL_FINDER_URL` pointent vers
-  les mêmes outils externes que `FACETED_SEARCH_URL`/`RF_LINK` côté Django
-  — ces deux variables backend ne servent qu'à les republier sur `/api/`
-  pour que le frontend les lise une fois, elles ne sont pas appelées par
-  Django lui-même.
-- Erreurs : `core/exceptions.py` convertit toute `SparqlQueryError` en
-  réponse `502`, le reste passe par le handler DRF par défaut.
+- `core/sparql_client.py` is the single entry point to Virtuoso:
+  `execute_select`/`execute_select_raw` run a query via
+  `SPARQLWrapper`, with a double timeout (client socket timeout +
+  Virtuoso's native `timeout` parameter in ms, so Virtuoso itself
+  abandons execution). `flatten_bindings` flattens SPARQL-Results JSON
+  into `list[dict]`. Shared helpers: `add_limit_offset` (SPARQL
+  pagination), `types_union` (multi-`rdf:type` filter),
+  `keyword_search` (Virtuoso full-text search via `bif:contains`).
+- SPARQL queries are built by **string concatenation/f-strings** in
+  each `dao.py`: no parameterized queries, no escaping of user values
+  before insertion into the SPARQL text (see *Technical debt* below —
+  the single most important thing to know before touching a DAO).
+- Pagination: a convention inherited from the Java app, `page` (page
+  number, default 0) and `pageSize` (default 10) — handled by
+  `core/pagination.py`, not DRF's standard paginator
+  (`DEFAULT_PAGINATION_CLASS = None`).
+- Open SPARQL proxy: `GET /api/sparql/?query=<SPARQL>&timeout=<ms>`
+  (`graphs/views.py:sparql_proxy`) executes a client-supplied SPARQL
+  query **as-is** against Virtuoso, with no authentication and no
+  restriction to `SELECT`. Deliberate (parity with the original Java
+  API, which was already fully open), but worth keeping in mind.
+- `POST /api/llm/` is the only feature with no legacy equivalent:
+  `llm/services.py` picks a provider (`anthropic`/`openai`/`none` via
+  `LLM_PROVIDER`), detects an AgroLD entity in the message (a literal
+  URI, or a keyword search via `keyword_search`), fetches its Concise
+  Bounded Description (`graphs.dao.get_iri_description`) to enrich the
+  system prompt, then calls the provider's REST API directly with
+  `requests` (no official SDK). This endpoint has neither auth nor DRF
+  throttling (`DEFAULT_THROTTLE_CLASSES` absent): anyone can consume
+  `LLM_API_KEY` without limit. The `history[].role` field comes from
+  the client with no validation — on the `_generate_openai` side, a
+  caller can therefore inject a `role: "system"` message into the
+  conversation sent to the provider.
+- No authentication anywhere (`DEFAULT_AUTHENTICATION_CLASSES = []`,
+  `AllowAny` everywhere) and CORS open by default
+  (`CORS_ALLOW_ALL_ORIGINS=true`): the API only serves public,
+  read-only data, the same surface as the original app.
+- **The frontend doesn't go entirely through this backend.** Its
+  `.env.example` defines `VITE_API_BASE_URL` (this Django API, default
+  `http://localhost:8000`) but also `VITE_SPARQL_ENDPOINT_URL`: the
+  SPARQL Editor and the Advanced Search modals' mini-descriptions query
+  Virtuoso **directly** from the browser, bypassing `/api/sparql/` and
+  `/api/describe/`. `VITE_FACETED_URL`/`VITE_REL_FINDER_URL` point to
+  the same external tools as `FACETED_SEARCH_URL`/`RF_LINK` on the
+  Django side — these two backend variables only exist to republish
+  them under `/api/` so the frontend can read them once; Django itself
+  never calls them.
+- Errors: `core/exceptions.py` converts any `SparqlQueryError` into a
+  `502` response, everything else goes through DRF's default handler.
 
-## Commandes clés
+## Key commands
 
-Pas de venv committé ; installer les dépendances avant toute exécution :
+No committed venv; install dependencies before running anything:
 
 ```bash
 cd backend
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env   # puis ajuster SPARQL_ENDPOINT etc.
+cp .env.example .env   # then adjust SPARQL_ENDPOINT etc.
 python manage.py runserver
 ```
 
-Toutes les commandes ci-dessous ont été exécutées pour cette analyse (venv
-jetable, `backend/.env` copié depuis `.env.example`) :
+All the commands below were run for this analysis (throwaway venv,
+`backend/.env` copied from `.env.example`):
 - `python manage.py check` → `System check identified no issues`.
-- `python manage.py runserver` démarre et `GET /api/` répond bien le JSON
-  d'index décrit dans `core/views.py` — **et atteint réellement l'endpoint
-  Virtuoso de prod** dès qu'une route interroge SPARQL (`SPARQL_ENDPOINT`
-  par défaut pointe sur `sparql.southgreen.fr`, pas un mock local) : sans
-  `.env` pointant vers une instance de test, lancer le serveur en local
-  interroge déjà la production.
-- **Pas de `migrate`** : `DATABASES = {}`, il n'y a pas de migrations à
-  appliquer.
-- **Tests** : aucun test n'existe ; `python manage.py test` ne trouvera
-  rien. Voir *Stack technique* pour la contrainte `SimpleTestCase` à
-  respecter en écrivant les premiers tests.
-- **Build prod** : `backend/Dockerfile` (Python 3.11-slim → `collectstatic`
-  → `gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3`).
-  Pas de `docker-compose.yml` dans le dépôt.
-- **Frontend** (`frontend/`, importé dans ce dépôt le 2026-12-17, cf.
-  *Stack technique*) :
+- `python manage.py runserver` starts, and `GET /api/` correctly
+  returns the index JSON described in `core/views.py` — **and does
+  actually reach the production Virtuoso endpoint** as soon as any
+  route queries SPARQL (`SPARQL_ENDPOINT` defaults to
+  `sparql.southgreen.fr`, not a local mock): without a `.env` pointing
+  at a test instance, running the server locally already queries
+  production.
+- **No `migrate`**: `DATABASES = {}`, there are no migrations to apply.
+- **Tests**: none exist; `python manage.py test` will find nothing.
+  See *Tech stack* for the `SimpleTestCase` constraint to respect when
+  writing the first tests.
+- **Prod build**: `backend/Dockerfile` (Python 3.11-slim →
+  `collectstatic` → `gunicorn config.wsgi:application --bind
+  0.0.0.0:8000 --workers 3`). No `docker-compose.yml` in the repo.
+- **Frontend** (`frontend/`, imported into this repo on 2026-12-17, see
+  *Tech stack*):
   ```bash
   cd frontend
   npm install
-  cp .env.example .env   # VITE_API_BASE_URL=http://localhost:8000 pour pointer sur le backend local
-  npm run dev             # Vite, port 5173 par défaut
-  npm run build            # prod — vérifié, succès (avertissements CSS
-                            #   pré-existants uniquement, vendor IE-hacks)
+  cp .env.example .env   # VITE_API_BASE_URL=http://localhost:8000 to point at the local backend
+  npm run dev             # Vite, port 5173 by default
+  npm run build            # prod — verified, succeeds (only pre-existing
+                            #   CSS warnings, vendor IE hacks)
   npm run lint             # oxlint + eslint
   ```
 
-## Configuration & variables d'environnement
+## Configuration & environment variables
 
-Fichier de référence : `backend/.env.example` (à copier en `backend/.env`,
-lu via `python-dotenv` dans `config/settings.py`).
+Reference file: `backend/.env.example` (copy to `backend/.env`, read
+via `python-dotenv` in `config/settings.py`).
 
-| Variable | Rôle |
+| Variable | Role |
 |---|---|
-| `DJANGO_SECRET_KEY` | Clé secrète Django. Défaut `"insecure-dev-key-change-me"` si absente — **à définir en prod**, sinon fallback non sécurisé silencieux. |
+| `DJANGO_SECRET_KEY` | Django secret key. Defaults to `"insecure-dev-key-change-me"` if absent — **must be set in prod**, otherwise a silent insecure fallback. |
 | `DJANGO_DEBUG` | `true`/`false`. |
-| `DJANGO_ALLOWED_HOSTS` | Liste séparée par virgules, défaut `*`. |
-| `SPARQL_ENDPOINT` | Endpoint Virtuoso interrogé par `core/sparql_client.py`. Défaut `https://sparql.southgreen.fr/sparql/`. |
-| `FACETED_SEARCH_URL` | URL de recherche à facettes, exposée telle quelle par `/api/` (`core/views.py`). |
-| `RF_LINK` | URL du Relation Finder, idem. |
-| `AGROLD_INSTANCE` | Libellé d'instance, affiché sur `/api/`. |
-| `API_VERSION` | Version affichée (API racine + schéma OpenAPI). |
-| `SPARQL_QUERY_TIMEOUT` | Timeout par défaut (secondes) des requêtes SPARQL. |
-| `EUROPEPMC_SERVICE_URL`, `GRAMENE_GENES_URL` | Intégrations externes (`core/external_services.py`). |
-| `CORS_ALLOWED_ORIGINS`, `CORS_ALLOW_ALL_ORIGINS` | CORS ; allow-all par défaut (API publique en lecture seule, cf. ci-dessus). |
-| `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` | Provider du chat SPARQL (`anthropic`/`openai`/`none`), clé API, modèle. |
+| `DJANGO_ALLOWED_HOSTS` | Comma-separated list, defaults to `*`. |
+| `SPARQL_ENDPOINT` | Virtuoso endpoint queried by `core/sparql_client.py`. Defaults to `https://sparql.southgreen.fr/sparql/`. |
+| `FACETED_SEARCH_URL` | Faceted search URL, exposed as-is by `/api/` (`core/views.py`). |
+| `RF_LINK` | Relation Finder URL, same idea. |
+| `AGROLD_INSTANCE` | Instance label, shown on `/api/`. |
+| `API_VERSION` | Displayed version (API root + OpenAPI schema). |
+| `SPARQL_QUERY_TIMEOUT` | Default timeout (seconds) for SPARQL queries. |
+| `EUROPEPMC_SERVICE_URL`, `GRAMENE_GENES_URL` | External integrations (`core/external_services.py`). |
+| `CORS_ALLOWED_ORIGINS`, `CORS_ALLOW_ALL_ORIGINS` | CORS; allow-all by default (public read-only API, see above). |
+| `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` | SPARQL chat provider (`anthropic`/`openai`/`none`), API key, model. |
 
-## Dette technique / points d'attention
+## Technical debt / points of attention
 
-1. **✅ Corrigé (2026-12-17) — Injection SPARQL systémique.** Toutes les
-   valeurs client interpolées dans une requête SPARQL passent désormais par
-   `backend/core/sparql_safety.py` avant assemblage :
-   `validate_token` (allow-list stricte, pour les identifiants insérés hors
-   guillemets — IRI suffixes, `PREFIX`, motifs `REGEX`), `validate_iri`
-   (rejette les caractères qui referment un `<...>`, pour les IRI complètes
-   fournies par le client comme `geneUri`) et `escape_literal` (échappe
-   `\`/`"`/`'`, pour le texte libre inséré dans un littéral `"..."`, ex.
-   recherche par mot-clé). Une valeur rejetée lève `SparqlInputError`,
-   convertie en **400 JSON** par `core/exceptions.py` (pas un 500). Appliqué
-   à tous les points d'interpolation identifiés : chaque `dao.py`
-   (`genes`, `proteins`, `qtls`, `pathways`, `ontologies`, `graphs`) et le
-   helper partagé `core/sparql_client.py:keyword_search`. Les lookups par id
-   qui filtraient par `REGEX` non ancré (`genes.get_gene_labels`,
+1. **✅ Fixed (2026-12-17) — Systemic SPARQL injection.** All client
+   values interpolated into a SPARQL query now go through
+   `backend/core/sparql_safety.py` before assembly: `validate_token`
+   (strict allow-list, for identifiers inserted outside quotes — IRI
+   suffixes, `PREFIX`, `REGEX` patterns), `validate_iri` (rejects
+   characters that would close a `<...>` early, for full client-supplied
+   IRIs such as `geneUri`) and `escape_literal` (escapes `\`/`"`/`'`,
+   for free text inserted into a `"..."` literal, e.g. keyword search).
+   A rejected value raises `SparqlInputError`, converted into a **400
+   JSON** response by `core/exceptions.py` (not a 500). Applied to every
+   identified interpolation point: each `dao.py` (`genes`, `proteins`,
+   `qtls`, `pathways`, `ontologies`, `graphs`) and the shared helper
+   `core/sparql_client.py:keyword_search`. The id lookups that filtered
+   with an unanchored `REGEX` (`genes.get_gene_labels`,
    `proteins.get_protein_labels`, `genes.get_publications_of_gene_by_id`,
-   `genes.get_genes_by_pathway_id`) sont au passage ancrés (`^...$`), ce qui
-   corrige aussi l'ancien point "sous-chaîne matche à tort" (ex-point 5).
-   Vérifié par des tests (`core/tests.py`) et par des requêtes réelles
-   contre le serveur de dev (tentative d'injection sur `geneUri` → 400,
-   `chromosomeStart` non numérique → 400).
-   **Suivi d'une revue Copilot (2026-12-17), deux correctifs
-   supplémentaires** : (a) `validate_token` utilisait `re.match` — `$` dans
-   ce pattern matche aussi juste avant un `\n` final, donc `"id\n"`
-   passait la validation et le `\n` brut atterrissait dans le SPARQL
-   généré ; passé en `fullmatch`. (b) `validate_token` autorise `.`, qui
-   reste un joker regex une fois le token inséré dans un `REGEX(...)` —
-   un `onto_id`/`term_id` contenant un point pouvait donc matcher plus
-   large que prévu (`"P0.127"` validé matchait aussi `"P0C127"`). Nouveau
-   helper `token_as_regex()` qui échappe le point ; composé avec
-   `escape_literal()` partout où un id est inséré dans un motif `REGEX`
-   par suffixe (`proteins.get_proteins_id_associated_with_onto_id`,
+   `genes.get_genes_by_pathway_id`) are now anchored (`^...$`) as part
+   of this, which also fixes the old "substring wrongly matches" point
+   (former point 5). Verified with tests (`core/tests.py`) and with real
+   queries against the dev server (injection attempt on `geneUri` →
+   400, non-numeric `chromosomeStart` → 400).
+   **Follow-up from a Copilot review (2026-12-17), two further fixes**:
+   (a) `validate_token` used `re.match` — `$` in that pattern also
+   matches just before a trailing `\n`, so `"id\n"` passed validation
+   and the raw `\n` ended up in the generated SPARQL; switched to
+   `fullmatch`. (b) `validate_token` allows `.`, which remains a regex
+   wildcard once the token is inserted into a `REGEX(...)` — an
+   `onto_id`/`term_id` containing a dot could therefore match more
+   broadly than intended (a validated `"P0.127"` also matched
+   `"P0C127"`). New helper `token_as_regex()` that escapes the dot;
+   composed with `escape_literal()` everywhere an id is inserted into a
+   suffix `REGEX` pattern (`proteins.get_proteins_id_associated_with_onto_id`,
    `qtls.get_qtl_id_associated_with_onto_id`,
    `ontologies.get_onto_term_by_id`/`get_ancestor_by_id`/
-   `get_descendants_by_id`). Les 4 lookups par id à correspondance exacte
+   `get_descendants_by_id`). The 4 exact-match id lookups
    (`genes.get_genes_by_pathway_id`, `genes.get_gene_labels`,
    `genes.get_publications_of_gene_by_id`, `proteins.get_protein_labels`)
-   n'utilisent plus `REGEX` du tout : remplacés par une égalité de chaîne
-   (`FILTER(STR(?id) = "...")`), qui élimine le problème à la racine pour
-   ces cas-là plutôt que de le contourner.
-   **Limite restante** : `chromosome_num`/`graph_local_name` passent par
-   `validate_token`, donc par une allow-list — pas une preuve formelle
-   d'absence de contournement dans un contexte SPARQL non anticipé par ces
-   helpers ; toute nouvelle interpolation ajoutée à un `dao.py` doit
-   explicitement choisir le bon helper (`validate_token`/`validate_iri`/
-   `escape_literal`, plus `token_as_regex` si la valeur finit dans un
-   motif `REGEX`) avant d'aller en f-string.
-2. **✅ Corrigé (2026-12-17) — Proxy SPARQL ouvert.** `graphs/views.py:
-   sparql_proxy` passe maintenant par
-   `core/sparql_client.py:is_read_only_query` avant d'envoyer la requête à
-   Virtuoso : toute requête contenant `INSERT`/`DELETE`/`LOAD`/`CLEAR`/
-   `CREATE`/`DROP`/`COPY`/`MOVE`/`ADD` (mot entier, insensible à la casse)
-   est rejetée en 400. **Défense en profondeur, pas une garantie absolue**
-   (un mot-clé caché dans un commentaire SPARQL ou une construction
-   inhabituelle pourrait en théorie passer au travers) — elle ne remplace
-   pas une restriction en écriture côté Virtuoso lui-même, qui reste à
-   vérifier.
-3. **`POST /api/llm/` sans auth ni throttling**, détaillé dans
-   *Architecture & flux de données* — consommation illimitée de
-   `LLM_API_KEY` et injection possible d'un rôle `system` côté OpenAI via
-   `history`. **Pas encore corrigé.**
-4. **✅ Corrigé (2026-12-17) — Tailles de requête non bornées.**
-   - `core/pagination.py:get_pagination` clampe désormais `page_size` entre
-     `MIN_PAGE_SIZE=1` et `MAX_PAGE_SIZE=500` (avant : `pageSize=0` ou
-     négatif faisait sauter `LIMIT`/`OFFSET` entièrement dans
-     `add_limit_offset`, donc renvoyait tout sans pagination).
-   - `ontologies/views.py` borne `level` entre 1 et `MAX_LEVEL=10` via
-     `_parse_level`, et attrape l'erreur de `int()` pour renvoyer un 400 JSON
-     (`{"error": "Invalid parameter", ...}`) au lieu de la page HTML 500 par
-     défaut de Django constatée avec `?level=abc`.
-5. *(fusionné dans le point 1 : REGEX ancrée en même temps que la validation
-   des identifiants.)*
-6. **Aucun test métier.** `core/tests.py` existe maintenant (9 tests,
-   `SimpleTestCase`) mais ne couvre que les helpers de sécurité
-   (`sparql_safety`, `is_read_only_query`) — purement unitaires, sans appel
-   réseau. Les DAO eux-mêmes (requêtes SPARQL complexes, souvent déjà
-   retouchées pour des problèmes de performance — voir les commentaires
-   dans `qtls/dao.py` et `proteins/dao.py`) restent sans test, et toute
-   modification s'y fait donc sans filet, et contre l'endpoint Virtuoso de
-   production par défaut (cf. *Commandes clés*).
-7. **✅ Corrigé (2026-12-17, partiellement) — pas de contrat d'API
-   versionné.** Le frontend vit maintenant dans ce dépôt (`frontend/`, cf.
-   *Stack technique*), ce qui supprime le risque de dérive entre deux
-   dépôts qui ne se voient pas l'un l'autre. Mais le problème de fond
-   reste : `drf-spectacular` génère bien un OpenAPI (`/api/openapi.json`),
-   rien n'indique que le frontend le consomme plutôt que de coder les URLs
-   en dur, donc un changement de forme de réponse côté DAO (ex. renommer
-   une clé dans un dict retourné) peut toujours casser silencieusement le
-   frontend sans qu'aucun des deux côtés ne le signale — un même PR touchant
-   les deux ne le détecterait que par relecture manuelle, pas par CI.
-   L'ancien dépôt `agrold-new-frontend` existe toujours sur GitHub, non
-   archivé ; aucune décision prise sur son sort.
-8. **`DJANGO_SECRET_KEY` avec fallback non sécurisé.** Si la variable
-   d'environnement est absente en prod, `config/settings.py` retombe
-   silencieusement sur `"insecure-dev-key-change-me"` plutôt que d'échouer
-   au démarrage. `DJANGO_ALLOWED_HOSTS` défaute aussi à `*`.
-9. **Détails d'erreur renvoyés au client.** `core/exceptions.py` renvoie
-   `str(exc)` tel quel dans `{"error": "SPARQL query failed", "detail":
-   ...}` — on l'a vu plus haut exposer le texte complet de la requête SPARQL
-   générée et le message d'erreur Virtuoso brut. `llm/views.py` fait pareil
-   avec les erreurs du provider LLM (`f"LLM request failed: {exc}"`).
-10. **Dépendances obsolètes — confirmé avec `pip-audit -r
-    backend/requirements.txt`, 20 vulnérabilités connues, résolu dans un
-    venv jetable le 14/12/2026 :**
-    - **Django** 4.2.30 (borne du projet : `<5.0`) — 9 avis (dont
-      `PYSEC-2026-3717`, `PYSEC-2026-4035`) dont aucun n'est corrigé avant
-      5.2.15+/6.0.6+ : la borne `<5.0` du `requirements.txt` empêche
-      d'obtenir un correctif sans changer cette borne. Django 4.2 est hors
-      support sécurité depuis avril 2026 (sortie le 2023-04-03 + 3 ans
-      annoncés dans les release notes officielles) — nous sommes le
-      14/12/2026, donc la fenêtre est déjà dépassée de ~8 mois, pas "à
-      surveiller".
-    - **djangorestframework** 3.14.0 (borne : `<3.15`) — 5 avis (dont
-      CVE-2026-114136/114137/114138), corrigés seulement à partir de
-      3.15.2, certains seulement en 3.17.2/3.18.2 : la borne actuelle ne
-      peut recevoir aucun de ces correctifs.
-    - **gunicorn** 21.2.0 (borne : `<22.0`) — 2 avis (`PYSEC-2026-1433`,
-      `PYSEC-2026-1434`), corrigés en 22.0.0, hors de la borne du projet.
-    - `drf-spectacular`, `SPARQLWrapper`, `requests`, `python-dotenv` : rien
-      signalé par `pip-audit` au moment du test.
-    Pas de politique de mise à jour ni de `pip-audit`/Dependabot visible
-    dans le dépôt pour détecter ça automatiquement.
-11. **⚠️ Mitigé côté code (2026-12-17), révocation en cours — secret GHCR
-    committé en clair.** `frontend/argocd/vue-deployment.yaml` contenait
-    un `Secret` Kubernetes (`.dockerconfigjson`) en base64, qui décodait
-    en un vrai Personal Access Token GitHub (compte tiers, propriété de
-    "Bill"). Base64 n'est pas du chiffrement : le credential était lisible
-    par quiconque avait accès au dépôt. Identique dans le dépôt séparé
-    `agrold-new-frontend`@`SparQL-LLM` (source de l'import, donc pas
-    introduit par la fusion, seulement dupliqué par elle). Signalé par une
-    revue Copilot sur la PR #2.
-    **Fait** : le bloc `Secret` littéral a été retiré du manifeste dans
-    cette PR, remplacé par des instructions de provisionnement hors Git
-    (`kubectl create secret docker-registry` ou gestionnaire de secrets).
-    **En cours** : Bill (propriétaire du token) s'est engagé (2026-12-17)
-    à le révoquer, mais la révocation elle-même n'est pas encore
-    effective — à vérifier avant de considérer ce point clos.
-    **Reste à faire** : nettoyer le même fichier dans
-    `agrold-new-frontend`@`SparQL-LLM` (hors périmètre de ce dépôt) ; le
-    secret reste lisible dans l'historique Git des deux dépôts tant qu'il
-    n'est pas réécrit (`git filter-repo` ou équivalent) — la révocation du
-    token le rend inoffensif en attendant, sans effacer l'exposition
-    passée.
-12. **✅ Corrigé (2026-12-17) — 17 bugs frontend pré-existants signalés
-    par une revue Copilot sur la PR #2**, hérités tels quels de
-    `agrold-new-frontend`, pas introduits par l'import. Traités en deux
-    PRs par sévérité, toutes deux mergées dans `main` :
-    - **PR #3 (haute sévérité, 5 points + 1 trouvé en cours de route)** :
-      XSS via `processHtmlResult`/`displayPublications`/`dispalyHeader`/
-      `simpleDataDisplay`/`buildResultTable` dans `public/scripts/lib.js`
-      (valeurs SPARQL/API injectées comme HTML exécutable) — fixé par un
-      helper `escapeHtml()` appliqué à chaque valeur avant insertion ;
-      interpolation de mot-clé dans un attribut `onclick` qui cassait la
-      pagination sur guillemet/backslash (`public/scripts/search.js`) —
-      remplacé par des closures `.on("click", ...)` ; boucle infinie
-      possible via `MutationObserver` qui réécrivait l'attribut qu'il
-      observait (`src/App.vue`) — gardé par une comparaison avant
-      écriture ; imports de composables manquants
-      (`useRoute`/`nextTick`/`onUnmounted`) faisant planter
-      `/sparql-editor` (`src/views/SparqlEditor.vue`) — ajoutés ;
-      remplacement de paramètres par sous-chaîne globale qui corrompait
-      d'autres paramètres numériques (`src/views/SparqlEditor.vue`) —
-      réécrit pour localiser chaque paramètre par position réelle dans le
-      texte avant substitution, plutôt que par ordre du tableau.
-    - **PR #4 (moyenne sévérité, 12 points)**, empilée sur #3 ; sa base
-      n'a pas été retargetée automatiquement vers `main` après le merge de
-      #3, donc ses commits ont atterri sur la branche de #3 et ont dû être
-      rapatriés via une PR de rattrapage (**PR #5**) — à surveiller la
-      prochaine fois qu'une PR empilée doit suivre sa base mergée :
-      lien URI incomplet dans la modale (`lib.js`) — construit un `<a>`
-      complet, texte brut si le schéma n'est pas http(s) ; colonne `IRI`
-      des pathways non reconnue (`lib.js`, cf.
-      `backend/pathways/dao.py:29`) — reconnaît `IRI` en plus de `URI` ;
-      liens vers les anciennes routes JSP mortes (`lib.js`) — "(in
-      Sparql)" réutilise le handoff `localStorage` déjà utilisé par le
-      chat vers `/sparql-editor`, "(Visualize)" réutilise le mécanisme
-      `.mdpre` de "(display)" ; pagination des résultats perdue dans le
-      rendu en table à plat (`lib.js`/`search.js`) — `addNavButtonsADVS`
-      cible maintenant l'élément réel (`#as-result`) au lieu d'un
-      sélecteur YASR mort ; mauvaise accession protéine dans un motif de
-      requête (`src/assets/scripts/querypatterns.ts`) — requête alignée
-      sur son libellé ; course entre chargement async de script et
-      initialisation YASR (`src/assets/scripts/utils.ts`,
-      `AdvancedSearch.vue`) — `addPlugin()` renvoie une vraie Promise
-      résolue au `onload`, plus de `setTimeout` arbitraire ; handler de
-      fermeture de modale enregistré avant montage, et `ModalContext`/
-      `SearchContext` jamais déclarés nulle part malgré leur usage dans
-      tout `advanced-search/*.js` (`AdvancedSearchModal.vue`,
-      `AdvancedSearchForm.vue`) — pont minimal choisi délibérément plutôt
-      qu'une réécriture en Pinia (option discutée avec l'utilisateur) :
-      `window.ModalContext`/`window.SearchContext` déclarés explicitement,
-      `invoke`/`WaitingModal`/`graphicalInitialisation` exposés sur
-      `window` (un `<script setup>` n'expose rien dessus par défaut,
-      contrairement à un `<script>` classique), handler de fermeture
-      déplacé dans `onMounted`/`onUnmounted` ; Swagger qui ne se
-      réinitialisait pas au remontage de la route (`ApiDoc.vue`) —
-      déplacé de `window.onload` vers `onMounted`/`onUnmounted` ; chat qui
-      n'envoyait jamais l'historique de conversation alors que le backend
-      l'accepte (`ChatPage.vue`) — `history` construit et envoyé ;
-      sélecteur de format de résultats ignoré par le proxy
-      (`SparqlEditor.vue`) — restreint à JSON pour l'endpoint AgroLD par
-      défaut ; lien de catalogue vers une route inexistante
-      (`SparqlEditor.vue`) — supprimé.
-    Correctifs vérifiés par `npm run build` après chaque changement (pas
-    de test automatisé sur ce frontend, cf. absence de suite de tests côté
-    frontend) ; le pont `ModalContext`/`SearchContext` (le changement le
-    plus profond de PR #4) n'a pu être vérifié qu'en relecture manuelle
-    du flux, aucune session Claude-in-Chrome n'étant disponible pour un
-    clic réel sur la recherche avancée au moment du correctif — à
-    confirmer en test manuel si un comportement inattendu apparaît sur
-    `/advanced-search`.
-13. **✅ Corrigé (2026-12-18) — Advanced Search réellement cassé en local,
-    trouvé en faisant tourner l'app pour de vrai (pas en relecture de
-    code).** Trois bugs bloquaient toute recherche :
-    - `addPlugin()` (`utils.ts`) exécutait son script `extend` *après* le
-      chargement du script principal au lieu d'avant — régression
-      introduite par le point 12 ci-dessus (commit `78fe1eb`) pour le
-      seul appelant qui a besoin de l'ordre inverse
-      (`AdvancedSearch.vue` définit `SPAR_QL_ENDPOINT_URL` et consorts
-      via `extend` pour que `lib.js` les lise à son propre niveau
-      racine) — `lib.js` plantait dès sa première ligne
-      (`ReferenceError: SPAR_QL_ENDPOINT_URL is not defined`).
-    - CORS : `lib.js` envoie toujours l'en-tête
-      `ngrok-skip-browser-warning` (utile seulement derrière un tunnel
-      ngrok), absent de la liste par défaut de `django-cors-headers` —
-      chaque appel `/api/...` échouait en préflight
-      (`HeaderDisallowedByPreflightResponse`), même en local sans ngrok.
-      Ajouté à `CORS_ALLOW_HEADERS` dans `backend/config/settings.py`.
-    - Conflit `window.jQuery` entre Bootstrap et knetmaps :
-      `knetmaps-lib.min.js` embarque son propre jQuery (+ jQuery UI + un
-      plugin jQuery pour cytoscape) et, en tant que script classique,
-      remplace `window.jQuery`/`$` au chargement — ce qui vide les
-      délégués `data-API` de Bootstrap (déjà câblés, dans `index.html`,
-      contre le jQuery d'origine). Conséquence concrète : le menu
-      déroulant "Filter by" (Gene/Protein/QTL/...) de la recherche
-      avancée ne s'ouvrait plus du tout, et `$(...).modal is not a
-      function` plantait sur chaque clic "(display)"/"(Visualize)".
-      **Fix retenu** : charger `knetmaps-lib-nojquery.min.js` à la place
-      (variante prévue par knetmaps pour les pages qui chargent déjà
-      jQuery elles-mêmes) — corrige le menu et la modale, vérifié avec
-      de vrais clics (y compris un aller-retour via la nav de l'app,
-      Advanced Search → Home → Advanced Search, pour écarter un double
-      enregistrement au remontage).
-      **Piste rejetée** : recharger `bootstrap.min.js` une seconde fois
-      après knetmaps — empire les choses : deux copies de Bootstrap,
-      chacune avec son propre listener `document`, un clic ouvrant le
-      menu et l'autre le refermant aussitôt (constaté seulement en
-      testant avec de vrais clics, pas via le bypass JS utilisé au
-      premier essai — voir *limite restante* ci-dessous).
-      **Limite restante, non résolue** : `knetmaps.js` a besoin de
-      `$.fn.cytoscape`, fourni uniquement par le jQuery embarqué de
-      `knetmaps-lib.min.js` (pas la variante `-nojquery`) — l'onglet
-      "View as graph" de la modale de résultat affiche désormais un
-      graphe vide et lève `TypeError: $(...).cytoscape is not a
-      function`. Un échange ciblé de `window.jQuery` (via
-      `noConflict()`) autour du seul appel de rendu a été tenté puis
-      écarté : cet appel a lieu au fond de callbacks asynchrones de
-      cytoscape dans `knetmaps.js`, pas à un point d'entrée unique et
-      maîtrisé côté code applicatif. Les autres onglets de la modale
-      (Proteins, Pathways, Publications, Terms associated, Expression,
-      See also) ne sont pas affectés.
-      **Piste à évaluer (suivi, pas encore commencé) : KnetMaps a été
-      repris et mis à jour par KnetMinerLegacy —
-      https://github.com/KnetMinerLegacy/knetmaps.js. Occasion de tester
-      une version plus récente pour voir si elle lève le conflit
-      jQuery/cytoscape ci-dessus (ou au moins expose un point
-      d'intégration plus propre que la variante `-nojquery`), avant de
-      chercher un contournement plus invasif côté AgroLD.**
-    **Leçon tirée** : un correctif vérifié uniquement par lecture de
-    code ou par un bypass JS (appeler directement une fonction plutôt
-    que simuler un vrai clic utilisateur) peut masquer une régression
-    réelle — le point 12 ci-dessus avait justement signalé ne pas avoir
-    pu tester `/advanced-search` avec de vrais clics ; c'est exactement
-    ce qui a caché la régression `addPlugin()` jusqu'à ce qu'un test en
-    conditions réelles (serveurs locaux + navigateur connecté) la
-    révèle.
+   no longer use `REGEX` at all: replaced with a string equality
+   (`FILTER(STR(?id) = "...")`), which removes the problem at the root
+   for those cases rather than working around it.
+   **Remaining limitation**: `chromosome_num`/`graph_local_name` go
+   through `validate_token`, i.e. an allow-list — not a formal proof of
+   no bypass in a SPARQL context these helpers didn't anticipate; any
+   new interpolation added to a `dao.py` must explicitly pick the right
+   helper (`validate_token`/`validate_iri`/`escape_literal`, plus
+   `token_as_regex` if the value ends up in a `REGEX` pattern) before
+   going into an f-string.
+2. **✅ Fixed (2026-12-17) — Open SPARQL proxy.** `graphs/views.py:
+   sparql_proxy` now goes through
+   `core/sparql_client.py:is_read_only_query` before sending the query
+   to Virtuoso: any query containing `INSERT`/`DELETE`/`LOAD`/`CLEAR`/
+   `CREATE`/`DROP`/`COPY`/`MOVE`/`ADD` (whole word, case-insensitive)
+   is rejected with a 400. **Defense in depth, not an absolute
+   guarantee** (a keyword hidden in a SPARQL comment or an unusual
+   construct could in theory slip through) — it does not replace a
+   write restriction on the Virtuoso side itself, which still needs to
+   be checked.
+3. **`POST /api/llm/` with no auth or throttling**, detailed in
+   *Architecture & data flow* — unlimited consumption of `LLM_API_KEY`
+   and possible injection of a `system` role on the OpenAI side via
+   `history`. **Not yet fixed.**
+4. **✅ Fixed (2026-12-17) — Unbounded request sizes.**
+   - `core/pagination.py:get_pagination` now clamps `page_size` between
+     `MIN_PAGE_SIZE=1` and `MAX_PAGE_SIZE=500` (before: `pageSize=0` or
+     negative made `add_limit_offset` skip `LIMIT`/`OFFSET` entirely,
+     so it returned everything with no pagination).
+   - `ontologies/views.py` bounds `level` between 1 and `MAX_LEVEL=10`
+     via `_parse_level`, and catches `int()`'s error to return a 400
+     JSON (`{"error": "Invalid parameter", ...}`) instead of Django's
+     default 500 HTML page observed with `?level=abc`.
+5. *(merged into point 1: REGEX anchoring was fixed together with
+   identifier validation.)*
+6. **No business-logic tests.** `core/tests.py` now exists (9 tests,
+   `SimpleTestCase`) but only covers the security helpers
+   (`sparql_safety`, `is_read_only_query`) — purely unit-level, no
+   network calls. The DAOs themselves (complex SPARQL queries, often
+   already tweaked for performance issues — see the comments in
+   `qtls/dao.py` and `proteins/dao.py`) remain untested, so any change
+   there is made with no safety net, and by default against the
+   production Virtuoso endpoint (see *Key commands*).
+7. **✅ Fixed (2026-12-17, partially) — no versioned API contract.**
+   The frontend now lives in this repo (`frontend/`, see *Tech stack*),
+   which removes the risk of drift between two repos that can't see
+   each other. But the underlying problem remains: `drf-spectacular`
+   does generate an OpenAPI schema (`/api/openapi.json`), but nothing
+   indicates the frontend consumes it rather than hardcoding URLs, so a
+   change in response shape on the DAO side (e.g. renaming a key in a
+   returned dict) can still silently break the frontend without either
+   side flagging it — a single PR touching both would only catch it by
+   manual review, not CI. The old `agrold-new-frontend` repo still
+   exists on GitHub, not archived; no decision made on its fate.
+8. **`DJANGO_SECRET_KEY` with an insecure fallback.** If the
+   environment variable is absent in prod, `config/settings.py`
+   silently falls back to `"insecure-dev-key-change-me"` instead of
+   failing to start. `DJANGO_ALLOWED_HOSTS` also defaults to `*`.
+9. **Error details returned to the client.** `core/exceptions.py`
+   returns `str(exc)` as-is in `{"error": "SPARQL query failed",
+   "detail": ...}` — seen above to expose the full generated SPARQL
+   query text and the raw Virtuoso error message. `llm/views.py` does
+   the same with LLM provider errors (`f"LLM request failed: {exc}"`).
+10. **Outdated dependencies — confirmed with `pip-audit -r
+    backend/requirements.txt`, 20 known vulnerabilities, resolved in a
+    throwaway venv on 2026-12-14:**
+    - **Django** 4.2.30 (project bound: `<5.0`) — 9 advisories
+      (including `PYSEC-2026-3717`, `PYSEC-2026-4035`), none of which
+      are fixed before 5.2.15+/6.0.6+: the `requirements.txt` `<5.0`
+      bound prevents getting a fix without changing it. Django 4.2 has
+      been out of security support since April 2026 (released
+      2023-04-03 + 3 years announced in the official release notes) —
+      today is 2026-12-14, so the window closed about 8 months ago,
+      not "something to watch."
+    - **djangorestframework** 3.14.0 (bound: `<3.15`) — 5 advisories
+      (including CVE-2026-114136/114137/114138), fixed only starting
+      from 3.15.2, some only in 3.17.2/3.18.2: the current bound can't
+      receive any of these fixes.
+    - **gunicorn** 21.2.0 (bound: `<22.0`) — 2 advisories
+      (`PYSEC-2026-1433`, `PYSEC-2026-1434`), fixed in 22.0.0, outside
+      the project's bound.
+    - `drf-spectacular`, `SPARQLWrapper`, `requests`, `python-dotenv`:
+      nothing flagged by `pip-audit` at test time.
+    No update policy or `pip-audit`/Dependabot visible in the repo to
+    detect this automatically.
+11. **⚠️ Mitigated in code (2026-12-17), revocation in progress — GHCR
+    secret committed in clear text.** `frontend/argocd/vue-deployment.yaml`
+    contained a Kubernetes `Secret` (`.dockerconfigjson`) in base64,
+    which decoded to a real GitHub Personal Access Token (third-party
+    account, owned by "Bill"). Base64 is not encryption: the credential
+    was readable by anyone with access to the repo. Identical in the
+    separate `agrold-new-frontend`@`SparQL-LLM` repo (the import's
+    source, so not introduced by the merge, only duplicated by it).
+    Flagged by a Copilot review on PR #2.
+    **Done**: the literal `Secret` block was removed from the manifest
+    in this PR, replaced with out-of-Git provisioning instructions
+    (`kubectl create secret docker-registry` or a secrets manager).
+    **In progress**: Bill (the token's owner) committed (2026-12-17) to
+    revoking it, but the revocation itself is not yet effective — to
+    verify before considering this point closed.
+    **Still to do**: clean up the same file in
+    `agrold-new-frontend`@`SparQL-LLM` (out of this repo's scope); the
+    secret remains readable in both repos' Git history until it's
+    rewritten (`git filter-repo` or equivalent) — revoking the token
+    makes it harmless in the meantime, without erasing the past
+    exposure.
+12. **✅ Fixed (2026-12-17) — 17 pre-existing frontend bugs flagged by
+    a Copilot review on PR #2**, inherited as-is from
+    `agrold-new-frontend`, not introduced by the import. Handled in two
+    PRs by severity, both merged into `main`:
+    - **PR #3 (high severity, 5 points + 1 found along the way)**: XSS
+      via `processHtmlResult`/`displayPublications`/`dispalyHeader`/
+      `simpleDataDisplay`/`buildResultTable` in `public/scripts/lib.js`
+      (SPARQL/API values injected as executable HTML) — fixed with an
+      `escapeHtml()` helper applied to every value before insertion;
+      keyword interpolation into an `onclick` attribute that broke
+      pagination on a quote/backslash (`public/scripts/search.js`) —
+      replaced with `.on("click", ...)` closures; a possible infinite
+      loop via a `MutationObserver` that rewrote the very attribute it
+      observed (`src/App.vue`) — guarded with a comparison before
+      writing; missing composable imports
+      (`useRoute`/`nextTick`/`onUnmounted`) crashing `/sparql-editor`
+      (`src/views/SparqlEditor.vue`) — added; global substring
+      parameter replacement that corrupted other numeric parameters
+      (`src/views/SparqlEditor.vue`) — rewritten to locate each
+      parameter by its actual position in the text before substitution,
+      rather than by array order.
+    - **PR #4 (medium severity, 12 points)**, stacked on #3; its base
+      wasn't automatically retargeted to `main` after #3 was merged, so
+      its commits landed on #3's branch and had to be recovered via a
+      follow-up PR (**PR #5**) — worth watching for next time a stacked
+      PR needs to follow its merged base: incomplete URI link in the
+      modal (`lib.js`) — builds a full `<a>`, plain text if the scheme
+      isn't http(s); unrecognized `IRI` column for pathways (`lib.js`,
+      cf. `backend/pathways/dao.py:29`) — recognizes `IRI` in addition
+      to `URI`; links to dead legacy JSP routes (`lib.js`) — "(in
+      Sparql)" reuses the `localStorage` handoff already used by the
+      chat toward `/sparql-editor`, "(Visualize)" reuses "(display)"'s
+      `.mdpre` mechanism; result pagination lost in the flat table
+      rendering (`lib.js`/`search.js`) — `addNavButtonsADVS` now
+      targets the real element (`#as-result`) instead of a dead YASR
+      selector; wrong protein accession in a query pattern
+      (`src/assets/scripts/querypatterns.ts`) — query aligned with its
+      label; a race between async script loading and YASR
+      initialization (`src/assets/scripts/utils.ts`,
+      `AdvancedSearch.vue`) — `addPlugin()` returns a real Promise
+      resolved on `onload`, no more arbitrary `setTimeout`; a modal
+      close handler registered before mount, and `ModalContext`/
+      `SearchContext` never declared anywhere despite being used
+      throughout `advanced-search/*.js` (`AdvancedSearchModal.vue`,
+      `AdvancedSearchForm.vue`) — a minimal bridge chosen deliberately
+      over a Pinia rewrite (an option discussed with the user):
+      `window.ModalContext`/`window.SearchContext` explicitly declared,
+      `invoke`/`WaitingModal`/`graphicalInitialisation` exposed on
+      `window` (a `<script setup>` exposes nothing on it by default,
+      unlike a classic `<script>`), close handler moved into
+      `onMounted`/`onUnmounted`; Swagger not reinitializing on route
+      remount (`ApiDoc.vue`) — moved from `window.onload` to
+      `onMounted`/`onUnmounted`; chat never sending the conversation
+      history even though the backend accepts it (`ChatPage.vue`) —
+      `history` built and sent; result-format selector ignored by the
+      proxy (`SparqlEditor.vue`) — restricted to JSON for the default
+      AgroLD endpoint; catalog link to a non-existent route
+      (`SparqlEditor.vue`) — removed.
+    Fixes verified via `npm run build` after each change (no automated
+    test suite on this frontend, see the absence of a frontend test
+    suite); the `ModalContext`/`SearchContext` bridge (PR #4's deepest
+    change) could only be verified by manual review of the flow, no
+    Claude-in-Chrome session being available for a real click on
+    Advanced Search at fix time — to confirm with manual testing if
+    unexpected behavior appears on `/advanced-search`.
+13. **✅ Fixed (2026-12-18) — Advanced Search genuinely broken locally,
+    found by actually running the app (not by code review).** Three
+    bugs blocked any search at all:
+    - `addPlugin()` (`utils.ts`) ran its `extend` script *after* the
+      main script loaded instead of before — a regression introduced
+      by point 12 above (commit `78fe1eb`) for the one caller that
+      needs the opposite order (`AdvancedSearch.vue` defines
+      `SPAR_QL_ENDPOINT_URL` and friends via `extend` so `lib.js` can
+      read them at its own top level) — `lib.js` crashed on its very
+      first line (`ReferenceError: SPAR_QL_ENDPOINT_URL is not
+      defined`).
+    - CORS: `lib.js` always sends the `ngrok-skip-browser-warning`
+      header (useful only behind an ngrok tunnel), absent from
+      `django-cors-headers`' default allow-list — every `/api/...`
+      call failed preflight (`HeaderDisallowedByPreflightResponse`),
+      even locally with no ngrok involved. Added to
+      `CORS_ALLOW_HEADERS` in `backend/config/settings.py`.
+    - `window.jQuery` conflict between Bootstrap and knetmaps:
+      `knetmaps-lib.min.js` bundles its own jQuery (+ jQuery UI + a
+      cytoscape jQuery plugin) and, as a classic script, replaces
+      `window.jQuery`/`$` on load — which wipes out Bootstrap's
+      `data-API` delegates (already wired, in `index.html`, against the
+      original jQuery). Concrete consequence: Advanced Search's "Filter
+      by" dropdown (Gene/Protein/QTL/...) stopped opening at all, and
+      `$(...).modal is not a function` crashed on every "(display)"/
+      "(Visualize)" click.
+      **Fix adopted**: load `knetmaps-lib-nojquery.min.js` instead (the
+      variant knetmaps ships for pages that already load jQuery
+      themselves) — fixes the menu and the modal, verified with real
+      clicks (including a round trip through the app's own nav,
+      Advanced Search → Home → Advanced Search, to rule out a double
+      registration on remount).
+      **Path rejected**: reloading `bootstrap.min.js` a second time
+      after knetmaps — makes things worse: two Bootstrap copies, each
+      with its own `document` listener, one click opening the menu and
+      the other immediately closing it again (only caught by testing
+      with real clicks, not via the JS bypass used in the first attempt
+      — see *remaining limitation* below).
+      **Remaining limitation, unresolved**: `knetmaps.js` needs
+      `$.fn.cytoscape`, provided only by the jQuery bundled in
+      `knetmaps-lib.min.js` (not the `-nojquery` variant) — the result
+      modal's "View as graph" tab now renders an empty graph and throws
+      `TypeError: $(...).cytoscape is not a function`. A targeted
+      `window.jQuery` swap (via `noConflict()`) around just the render
+      call was tried and then dropped: that call happens deep inside
+      knetmaps.js's own async cytoscape callbacks, not at a single,
+      controlled entry point in application code. The modal's other
+      tabs (Proteins, Pathways, Publications, Terms associated,
+      Expression, See also) are unaffected.
+      **Lead to evaluate (tracked, not started yet): KnetMaps has been
+      picked up and updated by KnetMinerLegacy —
+      https://github.com/KnetMinerLegacy/knetmaps.js. Worth trying a
+      newer version to see whether it removes the jQuery/cytoscape
+      conflict above (or at least exposes a cleaner integration point
+      than the `-nojquery` variant), before reaching for a more
+      invasive workaround on the AgroLD side.**
+    **Lesson learned**: a fix verified only by reading code or via a JS
+    bypass (calling a function directly rather than simulating a real
+    user click) can mask a real regression — point 12 above had
+    explicitly flagged not being able to test `/advanced-search` with
+    real clicks; that is exactly what hid the `addPlugin()` regression
+    until a real-conditions test (local servers + connected browser)
+    revealed it.
