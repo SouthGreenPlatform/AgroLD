@@ -118,13 +118,32 @@ h1 {
 }
 
 .router-view {
+  /* .router-view carries Bootstrap's .row class too, which sets
+     display: flex -- and Chromium drops a flex/grid scroll container's
+     trailing (bottom) padding from its scrollable area, so no
+     padding-bottom value here ever clears the fixed footer once
+     scrolled to the end. Forcing block restores normal padding
+     behavior; there's a single child (the routed view), so nothing
+     here actually depends on flex item layout. */
+  display: block;
   width: 100% !important;
   padding-top: 5rem;
-  padding-bottom: 8rem;
+  /* Must clear the fixed-position footer's rendered height (~145px)
+     plus a margin, or its last row(s) sit underneath it even when
+     fully scrolled -- 8rem (128px) wasn't quite enough. */
+  padding-bottom: 10rem;
   margin-right: 0 !important;
   flex: 1 1 auto;
   min-height: 0;
-  overflow: hidden;
+  /* overflow: hidden clipped any route whose content is taller than the
+     viewport (e.g. a long Advanced Search result list) with no way to
+     reach the rest -- the fixed-position footer (z-index 999999) then
+     sits on top of whatever was left visible. auto-scroll here instead:
+     ChatPage sizes and scrolls itself independently (height: calc(100vh
+     - 8rem); overflow-y: auto on .chat-page), so it never actually
+     overflows this container and is unaffected by this change. */
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .router-view--no-top-padding {
