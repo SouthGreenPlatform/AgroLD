@@ -461,3 +461,32 @@ via `python-dotenv` in `config/settings.py`).
     row, and spot-checked `/` and `/chat` for layout regressions
     (`ChatPage` sizes and scrolls itself independently, so it's
     unaffected by this change).
+15. **Tracked (2026-12-18, not started) — Advanced Search is legacy
+    JSP/jQuery code wearing a Vue wrapper, not a native Vue component.**
+    `AdvancedSearch.vue` dynamically loads a chain of legacy global-scope
+    scripts (`lib.js`, `search.js`, `knetmaps-lib(-nojquery).min.js`,
+    `knetmaps.js`, `knetmaps_adaptator.js`, `jquery.dataTables.min.js`)
+    via `addPlugin()`, drives the result table and the 7-tab modal
+    through direct jQuery/Bootstrap v4 DOM manipulation, and bridges
+    state through `window.ModalContext`/`window.SearchContext` globals
+    (see point 12) rather than Vue's own reactivity. Points 13 and 14
+    above, plus the `addPlugin()` ordering regression and the
+    Bootstrap/knetmaps jQuery conflict, are all bugs in this bridge
+    layer specifically — every time this page is touched there's a
+    real chance of reopening one of these same classes of problem
+    (legacy script load order/races, two jQuery/Bootstrap instances
+    fighting over the global `$`, CSS assumptions the legacy scripts
+    don't know about) rather than introducing a clean, independent one.
+    Decision (discussed with the user): keep patching the current
+    implementation for near-term bug fixes and feature requests: a
+    rewrite is not a detour to take opportunistically inside one of
+    those fixes. A native Vue rewrite (real component state instead of
+    `window.*` globals, Vue-managed DOM instead of direct jQuery calls,
+    standard CSS instead of Bootstrap v4 data-API wiring) is the
+    planned way to retire this whole bridge layer, but as its own
+    separate, planned effort — scope includes the keyword form, the
+    paginated result table, and all 7 modal tabs (Proteins, Pathways,
+    Publications, Terms associated, View as graph, Expression, See
+    also), with the knetmaps graph visualization and the SPARQL Editor
+    handoff (point 12, `(in Sparql)`) as the highest-risk parts to
+    reimplement without a feature-parity regression.
