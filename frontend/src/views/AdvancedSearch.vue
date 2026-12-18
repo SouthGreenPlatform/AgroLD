@@ -107,12 +107,36 @@ const variables = `
 
 <style scoped>
 @import '@/assets/knetmaps/css_demo/index-style.css';
-@import '@/assets/knetmaps/dist/css/knetmaps.css';
 @import 'https://fonts.googleapis.com/css?family=Kanit|Play';
 @import '@/assets/css/css-loader.css';
 @import '@/assets/css/search.css';
 @import '@/assets/css/jquery.dataTables.min.css';
 @import '@/assets/css/advSearch.css';
+
+.foowrap {
+  position: relative;
+  min-height: 100%;
+}
+</style>
+
+<!--
+  Not scoped on purpose: Vue's scoped-style transform rewrites every
+  selector it finds -- including ones pulled in via @import -- by
+  appending a data-v-* attribute selector, e.g. "#cy" becomes
+  "#cy[data-v-xxxx]" (confirmed live: document.styleSheets showed exactly
+  that selector). The "View as graph" tab's whole subtree (#graphViewResult
+  and everything knetmaps.js injects under it: #cy, #knetLegend,
+  #statsLegend, the toolbar, ...) is built via raw jQuery .html(), not
+  rendered by this component's own template, so none of it ever carries
+  that attribute -- every knetmaps.css rule silently failed to match it.
+  In particular #cy's own `height: 80%` never applied, so cytoscape built
+  the graph correctly (real nodes/edges) but rendered it in a 0px-tall
+  container -- invisible despite correct data. Keeping knetmaps.css
+  unscoped, plus an explicit height on #graphViewResult for its `80%` to
+  resolve against, fixes both at once.
+-->
+<style>
+@import '@/assets/knetmaps/dist/css/knetmaps.css';
 
 #graphViewResult {
   width: inherit;
@@ -120,10 +144,5 @@ const variables = `
   position: relative;
   top: 0px;
   left: 0px;
-}
-
-.foowrap {
-  position: relative;
-  min-height: 100%;
 }
 </style>
