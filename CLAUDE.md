@@ -375,3 +375,61 @@ lu via `python-dotenv` dans `config/settings.py`).
     clic réel sur la recherche avancée au moment du correctif — à
     confirmer en test manuel si un comportement inattendu apparaît sur
     `/advanced-search`.
+13. **✅ Corrigé (2026-12-18) — Advanced Search réellement cassé en local,
+    trouvé en faisant tourner l'app pour de vrai (pas en relecture de
+    code).** Trois bugs bloquaient toute recherche :
+    - `addPlugin()` (`utils.ts`) exécutait son script `extend` *après* le
+      chargement du script principal au lieu d'avant — régression
+      introduite par le point 12 ci-dessus (commit `78fe1eb`) pour le
+      seul appelant qui a besoin de l'ordre inverse
+      (`AdvancedSearch.vue` définit `SPAR_QL_ENDPOINT_URL` et consorts
+      via `extend` pour que `lib.js` les lise à son propre niveau
+      racine) — `lib.js` plantait dès sa première ligne
+      (`ReferenceError: SPAR_QL_ENDPOINT_URL is not defined`).
+    - CORS : `lib.js` envoie toujours l'en-tête
+      `ngrok-skip-browser-warning` (utile seulement derrière un tunnel
+      ngrok), absent de la liste par défaut de `django-cors-headers` —
+      chaque appel `/api/...` échouait en préflight
+      (`HeaderDisallowedByPreflightResponse`), même en local sans ngrok.
+      Ajouté à `CORS_ALLOW_HEADERS` dans `backend/config/settings.py`.
+    - Conflit `window.jQuery` entre Bootstrap et knetmaps :
+      `knetmaps-lib.min.js` embarque son propre jQuery (+ jQuery UI + un
+      plugin jQuery pour cytoscape) et, en tant que script classique,
+      remplace `window.jQuery`/`$` au chargement — ce qui vide les
+      délégués `data-API` de Bootstrap (déjà câblés, dans `index.html`,
+      contre le jQuery d'origine). Conséquence concrète : le menu
+      déroulant "Filter by" (Gene/Protein/QTL/...) de la recherche
+      avancée ne s'ouvrait plus du tout, et `$(...).modal is not a
+      function` plantait sur chaque clic "(display)"/"(Visualize)".
+      **Fix retenu** : charger `knetmaps-lib-nojquery.min.js` à la place
+      (variante prévue par knetmaps pour les pages qui chargent déjà
+      jQuery elles-mêmes) — corrige le menu et la modale, vérifié avec
+      de vrais clics (y compris un aller-retour via la nav de l'app,
+      Advanced Search → Home → Advanced Search, pour écarter un double
+      enregistrement au remontage).
+      **Piste rejetée** : recharger `bootstrap.min.js` une seconde fois
+      après knetmaps — empire les choses : deux copies de Bootstrap,
+      chacune avec son propre listener `document`, un clic ouvrant le
+      menu et l'autre le refermant aussitôt (constaté seulement en
+      testant avec de vrais clics, pas via le bypass JS utilisé au
+      premier essai — voir *limite restante* ci-dessous).
+      **Limite restante, non résolue** : `knetmaps.js` a besoin de
+      `$.fn.cytoscape`, fourni uniquement par le jQuery embarqué de
+      `knetmaps-lib.min.js` (pas la variante `-nojquery`) — l'onglet
+      "View as graph" de la modale de résultat affiche désormais un
+      graphe vide et lève `TypeError: $(...).cytoscape is not a
+      function`. Un échange ciblé de `window.jQuery` (via
+      `noConflict()`) autour du seul appel de rendu a été tenté puis
+      écarté : cet appel a lieu au fond de callbacks asynchrones de
+      cytoscape dans `knetmaps.js`, pas à un point d'entrée unique et
+      maîtrisé côté code applicatif. Les autres onglets de la modale
+      (Proteins, Pathways, Publications, Terms associated, Expression,
+      See also) ne sont pas affectés.
+    **Leçon tirée** : un correctif vérifié uniquement par lecture de
+    code ou par un bypass JS (appeler directement une fonction plutôt
+    que simuler un vrai clic utilisateur) peut masquer une régression
+    réelle — le point 12 ci-dessus avait justement signalé ne pas avoir
+    pu tester `/advanced-search` avec de vrais clics ; c'est exactement
+    ce qui a caché la régression `addPlugin()` jusqu'à ce qu'un test en
+    conditions réelles (serveurs locaux + navigateur connecté) la
+    révèle.
