@@ -5,12 +5,16 @@ Ported from agrold.webservices.dao.ProteinDAO.
 """
 from __future__ import annotations
 
+import re
+
 from core.external_services import (
-    get_publications_from_europepmc_by_label,
+    get_publications_from_europepmc_by_pmids,
     sort_publications_by_year_desc,
 )
 from core.sparql_client import add_limit_offset, execute_select, keyword_search
 from core.sparql_safety import escape_literal, token_as_regex, validate_token
+
+PUBMED_ID_RE = re.compile(r"pubmed/(\d+)$")
 
 PROTEIN_TYPE_URI = "http://purl.obolibrary.org/obo/SO_0000104"
 PROTEIN_TYPE_URI2 = "http://purl.agrold.org/vocabulary/Protein"
@@ -165,7 +169,26 @@ def get_protein_labels(protein_id: str) -> set[str]:
 
 
 def get_publications_of_protein_by_id(protein_id: str) -> list[dict]:
-    results: list[dict] = []
-    for label in get_protein_labels(protein_id):
-        results.extend(get_publications_from_europepmc_by_label(label))
+    """Publications linked to this protein via its own dcterms:references
+    triples (AgroLD's real links), enriched with metadata from EuropePMC --
+    which only stores the PubMed id, not the title/authors/journal/year the
+    frontend displays. Replaces the previous free-text EuropePMC search by
+    protein label/name, which doesn't reflect AgroLD's own publication links
+    at all.
+    """
+    protein_id = validate_token(protein_id, field="proteinId")
+    query = (
+        "PREFIX dcterms:<http://purl.org/dc/terms/>\n"
+        f"PREFIX protein: <http://purl.uniprot.org/uniprot/{protein_id}>\n"
+        "SELECT DISTINCT ?pub WHERE {\n"
+        "  protein: dcterms:references ?pub.\n"
+        "}"
+    )
+    rows = execute_select(query)
+    pmids = {
+        match.group(1)
+        for row in rows
+        if (match := PUBMED_ID_RE.search(row.get("pub", "") or ""))
+    }
+    results = get_publications_from_europepmc_by_pmids(pmids)
     return sort_publications_by_year_desc(results)

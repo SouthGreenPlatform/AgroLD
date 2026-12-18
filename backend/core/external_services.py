@@ -44,6 +44,33 @@ def sort_publications_by_year_desc(publications: list[dict]) -> list[dict]:
     return sorted(publications, key=lambda pub: pub.get("pubYear", ""), reverse=True)
 
 
+def get_publications_from_europepmc_by_pmids(pmids) -> list[dict]:
+    """Fetch publication metadata from EuropePMC for a batch of PubMed ids.
+
+    Looks papers up by their known PMID (EXT_ID), not a free-text label
+    search: the ids come from AgroLD's own dcterms:references triples, so
+    this returns exactly the publications AgroLD links to, with the same
+    doi/authorString/title/journalTitle/pubYear shape the frontend expects.
+    """
+    pmids = sorted(set(pmids))
+    if not pmids:
+        return []
+    params = {
+        "query": "EXT_ID:(" + " OR ".join(pmids) + ") AND SRC:MED",
+        "pageSize": len(pmids),
+        "format": "json",
+    }
+    try:
+        response = requests.get(settings.EUROPEPMC_SERVICE_URL, params=params, timeout=REQUEST_TIMEOUT)
+        response.raise_for_status()
+    except requests.RequestException:
+        logger.exception("EuropePMC lookup failed for PMIDs %r", pmids)
+        return []
+
+    data = response.json()
+    return data.get("resultList", {}).get("result", [])
+
+
 def get_onto_terms_associated_with_gene_gramene(gene_id: str) -> list[dict]:
     """Fetch GO/PO/TO annotations for a gene from the Gramene REST API.
 
