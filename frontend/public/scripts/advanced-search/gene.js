@@ -1,9 +1,10 @@
 var gene = {
   currentProteinPage: 0,
-  currentPathwayPage: 0,
   currentPublicationPage: 0,
   currentOrthologyPage: 0,
   currentOrthologyRelation: "",
+  currentRegulatorsPage: 0,
+  currentRegulatorsDirection: "",
   hiddenGraphRelations: [],
   uri: "",
   getDescription: function (uri) {
@@ -33,7 +34,7 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
   },
   addEvents: function () {
     $("#protein").attr("onclick", "invoke('searchProteinsEncodedByGene'," + this.currentProteinPage + ")");
-    $("#pathway").attr("onclick", "invoke('searchPathwayInWhichParticipatesGene'," + this.currentPathwayPage + ")");
+    $("#regulators").attr("onclick", "invoke('searchRegulators'," + this.currentRegulatorsPage + ")");
     $("#publication").attr("onclick", "invoke('searchPublications'," + this.currentPublicationPage + ")");
     $("#ontology").attr("onclick", "invoke('searchOntologicalTerms'," + this.currentPublicationPage + ")");
     $("#orthology").attr("onclick", "invoke('searchOrthologsAndParalogs'," + this.currentOrthologyPage + ")");
@@ -54,17 +55,22 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
         processHtmlResult(type);
       });
   },
-  searchPathwayInWhichParticipatesGene: function (page) {
-    this.currentPathwayPage = page;
-    var type = "pathway";
-    displayHoldMessage("#" + type + "Result");
+  searchRegulators: function (page) {
+    this.currentRegulatorsPage = page;
+    var type = "gene"; // regulators/regulated genes are always Gene entities
+    var resultId = "regulatorsResult";
+    displayHoldMessage("#" + resultId);
     var tthis = this;
-    fetchApiJSON("/pathways/participating-gene/?geneId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page)
+    var url = "/genes/regulators/?geneId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page;
+    if (this.currentRegulatorsDirection) {
+      url += "&direction=" + encodeURIComponent(this.currentRegulatorsDirection);
+    }
+    fetchApiJSON(url)
       .then(function (rows) {
-        var resultId = type + "Result";
         buildResultTable(rows, resultId);
-        tthis.displayInformation(rows, page, resultId, "searchPathwayInWhichParticipatesGene");
+        tthis.displayInformation(rows, page, resultId, "searchRegulators");
         processHtmlResult(type);
+        renderRegulatorsDirectionFilter(tthis, resultId);
       });
   },
   viewExpression: function () {
@@ -148,8 +154,8 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
                    <div id="orthologyContainer">\
                        <span id="orthologyPageBtns" class="pageNavBtns"><a class="flex-sm-fill text-sm-center nav-link o-orthologyResult" href="javascript:void(0)" id="orthology"> Orthology </a></span>\
                    </div>\
-                   <div id="pathwayContainer">\
-                       <span id="pathwayPageBtns" class="pageNavBtns"><a class="flex-sm-fill text-sm-center nav-link o-pathwayResult" href="javascript:void(0)" id="pathway"> Pathways </a></span>\
+                   <div id="regulatorsContainer">\
+                       <span id="regulatorsPageBtns" class="pageNavBtns"><a class="flex-sm-fill text-sm-center nav-link o-regulatorsResult" href="javascript:void(0)" id="regulators"> Regulators </a></span>\
                    </div>\
                    <div id="publicationContainer">\
                        <span id="publicationPageBtns" class="pageNavBtns"><a class="flex-sm-fill text-sm-center nav-link o-publicationResult" href="javascript:void(0)" id="publication"> Publications </a></span>\
@@ -169,7 +175,7 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
                </nav>\
                <div class="o-panel o-active" id="proteinResult"></div>\
                <div class="o-panel" id="orthologyResult"></div>\
-               <div class="o-panel" id="pathwayResult"></div>\
+               <div class="o-panel" id="regulatorsResult"></div>\
                <div class="o-panel" id="publicationResult"></div>\
                <div class="o-panel" id="ontologyResult"></div>\
                <div class="o-panel" id="graphViewResult"></div>\

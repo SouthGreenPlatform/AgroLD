@@ -554,6 +554,33 @@ function renderOrthologyRelationFilter(entity, resultId) {
             .append(select)
     );
 }
+
+// gene.js's Regulators tab: a direction filter (obo:RO_0002211 "regulates"
+// is directional/asymmetric, unlike Orthology's relations) -- "regulates"
+// shows genes this one regulates, "regulated_by" shows genes that regulate
+// this one. `entity` is the gene object (its searchRegulators method and
+// currentRegulatorsDirection state).
+function renderRegulatorsDirectionFilter(entity, resultId) {
+    var current = entity.currentRegulatorsDirection || "";
+    var options = [["", "All"], ["regulated_by", "Regulators"], ["regulates", "Regulated genes"]];
+    var select = $('<select class="form-control" style="width:auto;display:inline-block;"></select>');
+    options.forEach(function (opt) {
+        var option = $("<option></option>").attr("value", opt[0]).text(opt[1]);
+        if (opt[0] === current) {
+            option.prop("selected", true);
+        }
+        select.append(option);
+    });
+    select.on("change", function () {
+        entity.currentRegulatorsDirection = $(this).val();
+        entity.searchRegulators(0);
+    });
+    $("#" + resultId).prepend(
+        $('<div style="margin-bottom: 10px;"></div>')
+            .append('<label style="margin-right: 8px;">Show: </label>')
+            .append(select)
+    );
+}
 /**
  * Gestion de la pagination au niveau de l'outil de recherche.
  * @param {type} nbResults
