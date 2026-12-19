@@ -704,5 +704,18 @@ watch(
 
 .foowrap.sparql-editor-page {
   margin: 1rem 0 5rem;
+  /* main.css's shared ".foowrap { height: 100%; }" rule (from its
+     @media (min-width: 768px) block) clamps this page's wrapper to a
+     fixed height tied to .router-view's own box -- far shorter than
+     this page's actual two-column editor + results content, which then
+     overflows it (visible, uninterrupted) instead of growing it. That
+     leaves the margin-bottom above anchored to the clamped box's edge,
+     deep inside the visually-overflowing content rather than after it,
+     so .router-view's scrollHeight (which does follow the real
+     overflowing content) ends there with no reserved gap before the
+     fixed-position footer -- confirmed live: the last results row sat
+     under the footer even scrolled to the true end. auto restores a
+     height driven by this page's own content. */
+  height: auto;
 }
 </style>
