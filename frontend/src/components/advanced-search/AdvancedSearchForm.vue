@@ -35,6 +35,12 @@ $(document).ready(function (e) {
 
   $('.cht a').click(function (e) {
     e.preventDefault();
+    // Also stops this click from reaching Bootstrap's own document-level
+    // dismiss listener (click.bs.dropdown.data-api), which is what
+    // normally closes the menu on any outside-or-inside click -- without
+    // it, selecting an item never closed the dropdown. Closed explicitly
+    // below instead, via the same jQuery plugin the "Filter by" toggle
+    // button already opens it with.
     e.stopPropagation();
     var param = $(this).attr("href").replace("#", "");
     var concept = $(this).text();
@@ -49,6 +55,7 @@ $(document).ready(function (e) {
       ontology: "e.g., plant height, regulation of gene expression"
     };
     $('#keyword').attr('placeholder', placeholders[param] || "Search term...");
+    $('#afft').dropdown('toggle');
   });
 
   // functions
