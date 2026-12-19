@@ -10,4 +10,5 @@ urlpatterns = [
     path("encoded-by-gene/", views.proteins_encoded_by_gene, name="proteins-encoded-by-gene"),
     path("publications/", views.publications_by_protein_id, name="proteins-publications"),
     path("orthologs-paralogs/", views.orthologs_and_paralogs, name="proteins-orthologs-paralogs"),
+    path("ppi/", views.ppi, name="proteins-ppi"),
 ]

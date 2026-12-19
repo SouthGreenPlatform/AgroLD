@@ -52,3 +52,15 @@ def orthologs_and_paralogs(request):
     protein_id = request.query_params.get("proteinId", "")
     relation = request.query_params.get("relation")
     return Response(dao.get_orthologs_and_paralogs_of_protein(protein_id, page, page_size, relation))
+
+
+@api_view(["GET"])
+def ppi(request):
+    page, page_size = get_pagination(request)
+    protein_id = request.query_params.get("proteinId", "")
+    min_score_param = request.query_params.get("minScore")
+    try:
+        min_score = int(min_score_param) if min_score_param not in (None, "") else None
+    except ValueError:
+        return Response({"error": "Invalid parameter", "detail": "minScore must be an integer"}, status=400)
+    return Response(dao.get_protein_protein_interactions(protein_id, page, page_size, min_score))
