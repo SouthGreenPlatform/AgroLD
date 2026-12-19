@@ -269,6 +269,64 @@ def get_orthologs_and_paralogs_of_gene(
     ]
 
 
+_REGULATION_DIRECTION_CLAUSES = {
+    # ?Direction is the relationship of ?other TO the focus gene (the row's
+    # own subject), not the query param's own name -- "regulates" (genes the
+    # focus gene regulates) yields ?other being a "Regulated gene", and
+    # "regulated_by" (genes that regulate the focus gene) yields ?other being
+    # a "Regulator". Kept in sync with renderRegulatorsDirectionFilter's
+    # option labels in lib.js.
+    "regulates": '{ gene: ro: ?other . BIND("Regulated gene" AS ?Direction) }',
+    "regulated_by": '{ ?other ro: gene: . BIND("Regulator" AS ?Direction) }',
+}
+
+
+def get_regulators_and_regulated_genes(
+    gene_id: str, page: int, page_size: int, direction: str | None = None
+) -> list[dict]:
+    """Genes that regulate this gene, and genes this gene regulates, via
+    obo:RO_0002211 ("regulates"). Unlike the orthology/paralogy predicates,
+    confirmed live to be directional/asymmetric, not reasoned in both
+    directions: for AT4G18390, `COUNT(DISTINCT ?o) WHERE { gene: ro: ?o .
+    ?o ro: gene: }` (genes both regulated by it and regulating it back)
+    returned 0 -- the two sets are disjoint for that gene, not merely
+    asserted under two different predicate directions.
+
+    `direction` optionally restricts to "regulates" (genes this one
+    regulates) or "regulated_by" (genes that regulate this one); any other
+    value (including None) returns both. Same species-column mechanism as
+    get_orthologs_and_paralogs_of_gene.
+    """
+    gene_id = validate_token(gene_id, field="geneId")
+    clause = _REGULATION_DIRECTION_CLAUSES.get(direction)
+    direction_block = clause if clause else " UNION ".join(_REGULATION_DIRECTION_CLAUSES.values())
+    query = (
+        "PREFIX ro:<http://purl.obolibrary.org/obo/RO_0002211>\n"
+        "PREFIX rdfs:<http://www.w3.org/2000/01/rdf-schema#>\n"
+        f"PREFIX gene: <http://purl.agrold.org/resource/{gene_id}>\n"
+        "SELECT DISTINCT ?Id ?Name ?Direction ?g (?other AS ?URI)\n"
+        "WHERE {\n"
+        f"  {direction_block}\n"
+        "  OPTIONAL { GRAPH ?g { ?other rdfs:label ?Name } }\n"
+        "  BIND(REPLACE(str(?other), '^.*(#|/)', \"\") AS ?Id)\n"
+        "}\n"
+        "ORDER BY ?Direction ?Name"
+    )
+    query = add_limit_offset(query, page, page_size)
+    rows = execute_select(query)
+    species_names = resolve_species_names(row.get("g") for row in rows)
+    return [
+        {
+            "Id": row.get("Id"),
+            "Name": row.get("Name"),
+            "Direction": row.get("Direction"),
+            "Species": species_names.get(row.get("g"), ""),
+            "URI": row.get("URI"),
+        }
+        for row in rows
+    ]
+
+
 def get_see_also_by_uri(gene_uri: str, page: int, page_size: int) -> list[dict]:
     gene_uri = validate_iri(gene_uri, field="geneUri")
     query = (

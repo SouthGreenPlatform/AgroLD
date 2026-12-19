@@ -77,6 +77,14 @@ def orthologs_and_paralogs(request):
 
 
 @api_view(["GET"])
+def regulators(request):
+    page, page_size = get_pagination(request)
+    gene_id = request.query_params.get("geneId", "")
+    direction = request.query_params.get("direction")
+    return Response(dao.get_regulators_and_regulated_genes(gene_id, page, page_size, direction))
+
+
+@api_view(["GET"])
 def see_also(request):
     page, page_size = get_pagination(request)
     gene_uri = request.query_params.get("geneUri", "")
