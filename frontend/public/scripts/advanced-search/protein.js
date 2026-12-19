@@ -1,9 +1,10 @@
 var protein = {
     currentGenePage : 0,
-    currentQtlPage : 0,
     currentOntologyPage : 0,
     currentOrthologyPage : 0,
     currentOrthologyRelation : "",
+    currentPpiPage : 0,
+    currentPpiMinScore : "",
     hiddenGraphRelations : [],
     html:'<nav id="proteinPage" class="nav nav-tabs flex-column flex-sm-row advs">\
                 <div id="geneContainer">\
@@ -12,8 +13,8 @@ var protein = {
                 <div id="orthologyContainer">\
                     <span id="orthologyPageBtns" class="pageNavBtns"><a class="flex-sm-fill text-sm-center nav-link active o-orthologyResult" href="javascript:void(0)" id="orthology"> Orthology </a></span>\
                 </div>\
-                <div id="qtlContainer">\
-                    <span id="qtlPageBtns" class="pageNavBtns"><a class="flex-sm-fill text-sm-center nav-link active o-qtlResult" href="javascript:void(0)" id="qtl"> QTL</a></span>\
+                <div id="ppiContainer">\
+                    <span id="ppiPageBtns" class="pageNavBtns"><a class="flex-sm-fill text-sm-center nav-link active o-ppiResult" href="javascript:void(0)" id="ppi"> PPI</a></span>\
                 </div>\
                 <div id="ontologyContainer">\
                     <span id="ontologyPageBtns" class="pageNavBtns"><a class="flex-sm-fill text-sm-center nav-link active o-ontologyResult" href="javascript:void(0)" id="ontology"> Ontology </a></span>\
@@ -27,7 +28,7 @@ var protein = {
             </nav>\
         <div id="geneResult" class="o-panel o-active"></div>\
         <div id="orthologyResult" class="o-panel"></div>\
-        <div id="qtlResult" class="o-panel"></div>\
+        <div id="ppiResult" class="o-panel"></div>\
         <div id="ontologyResult" class="o-panel"></div>\
         <div class="o-panel" id="graphViewResult"></div>\
         <div id="publicationResult" class="o-panel"></div>',
@@ -72,7 +73,7 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', \"\") AS ?Id) \
     },
     addEvents :function() {
         $("#gene").attr("onclick", "invoke('searchGenesEncodingProtein'," + this.currentGenePage + ")");
-        $("#qtl").attr("onclick", "invoke('searchQtlsAssociatedWithProtein'," + this.currentQtlPage + ")");
+        $("#ppi").attr("onclick", "invoke('searchPpi'," + this.currentPpiPage + ")");
         $("#ontology").attr("onclick", "invoke('searchOntologyTermsAssociatedWithProtein'," + this.currentOntologyPage + ")");
         $("#orthology").attr("onclick", "invoke('searchOrthologsAndParalogs'," + this.currentOrthologyPage + ")");
         $("#publication").attr("onclick", "invoke('searchPublications')");
@@ -97,17 +98,22 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', \"\") AS ?Id) \
                 processHtmlResult(type);
             });
     },
-    searchQtlsAssociatedWithProtein:function(page) {
-        this.currentQtlPage = page;
-        var type = "qtl";
-        displayHoldMessage("#" + type + "Result");
+    searchPpi:function(page) {
+        this.currentPpiPage = page;
+        var type = "protein"; // interaction partners are always Protein entities
+        var resultId = "ppiResult";
+        displayHoldMessage("#" + resultId);
         var tthis=this;
-        fetchApiJSON("/qtls/associated-with-protein-id/?proteinId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page)
+        var url = "/proteins/ppi/?proteinId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page;
+        if (this.currentPpiMinScore !== "") {
+            url += "&minScore=" + encodeURIComponent(this.currentPpiMinScore);
+        }
+        fetchApiJSON(url)
             .then(function (rows) {
-                var resultId = type + "Result";
                 buildResultTable(rows, resultId);
-                tthis.displayInformation(rows, page, resultId, "searchQtlsAssociatedWithProtein");
+                tthis.displayInformation(rows, page, resultId, "searchPpi");
                 processHtmlResult(type);
+                renderPpiMinScoreFilter(tthis, resultId);
             });
     },
     searchOntologyTermsAssociatedWithProtein:function(page) {

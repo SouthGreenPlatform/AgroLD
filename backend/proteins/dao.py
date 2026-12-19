@@ -152,6 +152,83 @@ def get_proteins_encoded_by_gene(gene_id: str, page: int, page_size: int) -> lis
     return execute_select(query)
 
 
+def get_protein_protein_interactions(
+    protein_id: str, page: int, page_size: int, min_score: int | None = None
+) -> list[dict]:
+    """StringDB protein-protein interactions for this protein, via
+    obo:RO_0002461 ("partner in") association nodes -- no equivalent tab
+    existed in the original Java backend.
+
+    Each association node carries rdf:value (STRING's combined confidence
+    score, 0-1000) and obo:RO_0002463 ("target participant in") pointing to
+    the partner as a string:TAXON.ACCESSION identifier, not a UniProt IRI
+    directly -- rebuilt here by stripping the "string:TAXON." prefix.
+    Checked live for taxon 3702 (Arabidopsis) and one non-Arabidopsis
+    association (taxon unconfirmed, accessions shaped like "M0RE29"): both
+    use a bare UniProt-style accession as their STRING id, not a different
+    identifier scheme.
+
+    Confirmed live this is safe even when `protein_id` names a historical/
+    alias UniProt accession merged into another one (e.g. a STRING
+    interaction asserts obo:RO_0002461 onto every known accession for a
+    protein, not just the canonical one): the association node's own
+    RO_0002462/RO_0002463 subject/target roles are fixed at import time and
+    don't depend on which accession was used to reach the node, so
+    REPLACE()-ing ?target (never ?protein_id itself) always yields the
+    correct other side of the pair.
+
+    Some partners (confirmed live on the non-Arabidopsis sample above) have
+    no rdfs:label, species graph, or any other triple in this KG beyond the
+    RO_0002461 assertion itself -- a real species-coverage gap in what was
+    imported, not a bug here: ?Name falls back to ?Id (see the dict below)
+    and Species is left empty, same degradation already used elsewhere in
+    this codebase for an unlabelled related entity.
+
+    Also confirmed live that scores sampled across several proteins range
+    ~801-960/1000 (consistent with a high-confidence import cutoff around
+    800, not STRING's full 0-1000 range), so `min_score` is exposed as a
+    plain numeric floor rather than STRING's named low/medium/high/highest
+    bands, which would mostly collapse into "high"/"highest" on this data
+    and not mean much as a "type" of interaction -- there is no
+    evidence-channel breakdown (experiments/textmining/coexpression/...)
+    imported into this KG at all, confirmed by inspecting every predicate on
+    several association nodes. This was a judgment call confirmed with the
+    user after presenting these findings, not an assumption.
+    """
+    protein_id = validate_token(protein_id, field="proteinId")
+    score_filter = f"FILTER(?Score >= {int(min_score)})\n  " if min_score is not None else ""
+    query = (
+        "PREFIX ro:<http://purl.obolibrary.org/obo/>\n"
+        "PREFIX rdf:<http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n"
+        "PREFIX rdfs:<http://www.w3.org/2000/01/rdf-schema#>\n"
+        f"PREFIX protein: <http://purl.uniprot.org/uniprot/{protein_id}>\n"
+        "SELECT DISTINCT ?Id ?Name ?Score ?g (?partner AS ?URI)\n"
+        "WHERE {\n"
+        "  protein: ro:RO_0002461 ?assoc .\n"
+        "  ?assoc ro:RO_0002463 ?target .\n"
+        "  ?assoc rdf:value ?Score .\n"
+        f"  {score_filter}"
+        "  BIND(IRI(CONCAT('http://purl.uniprot.org/uniprot/', REPLACE(STR(?target), '^.*string:[0-9]+\\\\.', ''))) AS ?partner)\n"
+        "  OPTIONAL { GRAPH ?g { ?partner rdfs:label ?Name } }\n"
+        "  BIND(REPLACE(str(?partner), '^.*(#|/)', \"\") AS ?Id)\n"
+        "}\n"
+        "ORDER BY DESC(?Score) ?Id"
+    )
+    query = add_limit_offset(query, page, page_size)
+    rows = execute_select(query)
+    species_names = resolve_species_names(row.get("g") for row in rows)
+    return [
+        {
+            "Id": row.get("Id"),
+            "Name": row.get("Name") or row.get("Id"),
+            "Score": row.get("Score"),
+            "Species": species_names.get(row.get("g"), ""),
+            "URI": row.get("URI"),
+        }
+        for row in rows
+    ]
+
+
 def get_protein_labels(protein_id: str) -> set[str]:
     protein_id = validate_token(protein_id, field="proteinId")
     query = (

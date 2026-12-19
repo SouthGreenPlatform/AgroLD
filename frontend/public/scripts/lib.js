@@ -581,6 +581,32 @@ function renderRegulatorsDirectionFilter(entity, resultId) {
             .append(select)
     );
 }
+
+// protein.js's PPI tab: a minimum-score filter on StringDB's combined
+// confidence score (0-1000 -- AgroLD only imports that single combined
+// score, no per-evidence-channel breakdown, see
+// proteins.dao.get_protein_protein_interactions). `entity` is the protein
+// object (its searchPpi method and currentPpiMinScore state).
+function renderPpiMinScoreFilter(entity, resultId) {
+    var input = $('<input type="number" class="form-control" min="0" max="1000" step="10" style="width:100px;display:inline-block;">')
+        .val(entity.currentPpiMinScore);
+    input.on("change", function () {
+        // Kept as a string, not parseInt()'d: AdvancedSearchModal.vue's
+        // onModalHidden() resets every *numeric* property of the active
+        // entity object to 0 when the modal closes (meant for the
+        // currentXPage counters) -- the same reason
+        // currentOrthologyRelation/currentRegulatorsDirection are strings.
+        // A number here would silently reset to 0 (not "no filter", an
+        // actual "only interactions scoring 0 or more") on next open.
+        entity.currentPpiMinScore = $(this).val();
+        entity.searchPpi(0);
+    });
+    $("#" + resultId).prepend(
+        $('<div style="margin-bottom: 10px;"></div>')
+            .append('<label style="margin-right: 8px;">Min score (/1000): </label>')
+            .append(input)
+    );
+}
 /**
  * Gestion de la pagination au niveau de l'outil de recherche.
  * @param {type} nbResults
