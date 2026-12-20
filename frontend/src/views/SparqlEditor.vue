@@ -635,7 +635,10 @@ watch(
             <b style="font-size: 15px">Settings</b>
             <div v-if="selectedPattern.params.length" class="pattern-params-list">
               <div v-for="(param, paramIndex) in selectedPattern.params" :key="paramIndex" class="pattern-param-row">
-                <label>Replace « {{ param }} » by :</label>
+                <label v-if="selectedPattern.paramLabels?.[paramIndex]">
+                  {{ selectedPattern.paramLabels[paramIndex] }} : replace « {{ param }} » by :
+                </label>
+                <label v-else>Replace « {{ param }} » by :</label>
                 <input type="text" v-model="parameterValues[paramIndex]" />
               </div>
               <button class="yasrbtn primary" type="button" @click="applyPatternReplacements">Apply</button>

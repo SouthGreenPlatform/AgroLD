@@ -2,6 +2,11 @@ export interface QueryPattern {
   label: string;
   query: string;
   params: string[];
+  // Optional, same length/order as params: a short semantic name shown
+  // next to each Settings field (e.g. "Species") instead of just the
+  // raw value being replaced. Omit to keep the generic "Replace «value»
+  // by:" label.
+  paramLabels?: string[];
 }
 
 export const prefixes = `BASE <http://www.southgreen.fr/agrold/>
@@ -269,19 +274,45 @@ WHERE {
   },
   {
     label: 'Retrieve <b>Oryza sativa japonica genes</b> on <b>chromosome 1</b> whose <b>start position</b> is between <b>1000 and 30000</b>',
-    query: `PREFIX vocab: <vocabulary/>
-PREFIX obo:<http://purl.obolibrary.org/obo/>
-PREFIX tax:<http://purl.obolibrary.org/obo/NCBITaxon_>  
-PREFIX chrom: <chromosome/>
-SELECT DISTINCT ?gene ?start_position 
-WHERE{
-?gene rdf:type <http://www.southgreen.fr/agrold/resource/Gene>.
-?gene vocab:is_located_on chrom:1 .
-?gene vocab:taxon tax:39947 .
-?gene vocab:has_start_position ?start_position .
-bind(xsd:int(?start_position) as ?start)
-FILTER(?start >= 1000 && ?start <= 30000)
-}`,
-    params: ['39947', '1', '1000', '30000']
+    // Rewritten (2026-12-20): vocab:is_located_on, vocab:taxon and
+    // vocab:has_start_position have zero triples in the live store (same
+    // vocabulary-drift bug class as other patterns fixed this session),
+    // and the class IRI itself was wrong too (southgreen.fr domain instead
+    // of purl.agrold.org). Confirmed live that a gene's position is a
+    // FALDO location (faldo:location), encoded as one IRI per gene:
+    // chromosome/<taxon>/<assembly>/<chromNum>:<start>-<end>:<strand> --
+    // there's no separate start/end predicate to query, so the chromosome
+    // number and start position are both pulled out of that IRI by REGEX.
+    // Species scoping uses the per-species named graph
+    // (http://purl.agrold.org/graph/species/<taxon>, the same convention
+    // other fixed patterns this session rely on) rather than a taxon
+    // triple, specifically to avoid an "in taxon" predicate IRI like
+    // obo:RO_0002162 -- confirmed live this silently corrupted the
+    // chromosome parameter below: the Settings panel's per-parameter
+    // substring replace isn't scoped by word boundary, so replacing the
+    // "1" parameter (chromosome) matched the stray "1" inside "0002162"
+    // instead, turning it into "0002262" and leaving the real chromosome
+    // filter untouched. The $1/$2 regex backreferences were replaced with
+    // an unused leading group + $2/$3 for the same reason (a literal "$1"
+    // in the query text would have been an equally stray "1").
+    query: `PREFIX faldo:<http://biohackathon.org/resource/faldo#>
+
+SELECT DISTINCT ?gene ?start ?end ?strand
+WHERE {
+  GRAPH <http://purl.agrold.org/graph/species/39947> {
+    ?gene a <http://purl.agrold.org/vocabulary/Gene>.
+    ?gene faldo:location ?loc.
+  }
+  BIND(STR(?loc) AS ?locStr)
+  BIND(REPLACE(?locStr, "^.*/()([0-9]+):([0-9]+)-([0-9]+):(-?[0-9]+)$", "$2") AS ?chrom)
+  BIND(xsd:integer(REPLACE(?locStr, "^.*/()([0-9]+):([0-9]+)-([0-9]+):(-?[0-9]+)$", "$3")) AS ?start)
+  BIND(xsd:integer(REPLACE(?locStr, "^.*/()([0-9]+):([0-9]+)-([0-9]+):(-?[0-9]+)$", "$4")) AS ?end)
+  BIND(xsd:integer(REPLACE(?locStr, "^.*/()([0-9]+):([0-9]+)-([0-9]+):(-?[0-9]+)$", "$5")) AS ?strand)
+  FILTER(?chrom = "1")
+  FILTER(?start >= 1000 && ?start <= 30000)
+}
+ORDER BY ?start`,
+    params: ['39947', '1', '1000', '30000'],
+    paramLabels: ['Species (NCBI taxon id)', 'Chromosome', 'Start', 'End']
   }
 ];
