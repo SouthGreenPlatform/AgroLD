@@ -292,15 +292,17 @@ WHERE {
     // in the query text would have been an equally stray "1").
     query: `PREFIX faldo:<http://biohackathon.org/resource/faldo#>
 
-SELECT DISTINCT ?gene ?start
+SELECT DISTINCT ?gene ?start ?end ?strand
 WHERE {
   GRAPH <http://purl.agrold.org/graph/species/39947> {
     ?gene a <http://purl.agrold.org/vocabulary/Gene>.
     ?gene faldo:location ?loc.
   }
   BIND(STR(?loc) AS ?locStr)
-  BIND(REPLACE(?locStr, "^.*/()([0-9]+):([0-9]+)-.*$", "$2") AS ?chrom)
-  BIND(xsd:integer(REPLACE(?locStr, "^.*/()([0-9]+):([0-9]+)-.*$", "$3")) AS ?start)
+  BIND(REPLACE(?locStr, "^.*/()([0-9]+):([0-9]+)-([0-9]+):(-?[0-9]+)$", "$2") AS ?chrom)
+  BIND(xsd:integer(REPLACE(?locStr, "^.*/()([0-9]+):([0-9]+)-([0-9]+):(-?[0-9]+)$", "$3")) AS ?start)
+  BIND(xsd:integer(REPLACE(?locStr, "^.*/()([0-9]+):([0-9]+)-([0-9]+):(-?[0-9]+)$", "$4")) AS ?end)
+  BIND(xsd:integer(REPLACE(?locStr, "^.*/()([0-9]+):([0-9]+)-([0-9]+):(-?[0-9]+)$", "$5")) AS ?strand)
   FILTER(?chrom = "1")
   FILTER(?start >= 1000 && ?start <= 30000)
 }
