@@ -142,14 +142,24 @@ WHERE {
     // technical-debt notes) -- not a predicate-naming fix, the underlying
     // pathway data was simply never loaded. sio:SIO_000558 ("is orthologous
     // to") is confirmed live and symmetric (asserted in both directions
-    // already), same predicate genes.dao's Orthology tab uses.
+    // already), same predicate genes.dao's Orthology tab uses. Species name
+    // resolved the same way core.sparql_client.resolve_species_names does:
+    // the other gene's label lives in its own per-species named graph
+    // (http://purl.agrold.org/graph/species/<taxon id>), whose id plugs into
+    // the NCBITaxon ontology's rdfs:label. The IRI(CONCAT(...)) building the
+    // taxon IRI has to sit outside the OPTIONAL that looks up its label --
+    // confirmed live that nesting it inside that OPTIONAL silently drops
+    // ?Species from every row, Virtuoso not binding the join it would have
+    // needed to evaluate the BIND in that position.
     query: `PREFIX sio:<http://semanticscience.org/resource/>
 PREFIX gene:<http://purl.agrold.org/resource/AT4G18390>
 
-SELECT DISTINCT ?Id ?Name (?other AS ?URI)
+SELECT DISTINCT ?Id ?Name ?Species (?other AS ?URI)
 WHERE {
   gene: sio:SIO_000558 ?other.
-  OPTIONAL { ?other rdfs:label ?Name. }
+  OPTIONAL { GRAPH ?g { ?other rdfs:label ?Name. } }
+  BIND(IRI(CONCAT("http://purl.obolibrary.org/obo/NCBITaxon_", REPLACE(str(?g), '^.*/', ""))) AS ?taxon)
+  OPTIONAL { ?taxon rdfs:label ?Species. }
   BIND(REPLACE(str(?other), '^.*(#|/)', "") AS ?Id).
 }
 ORDER BY ?Name
