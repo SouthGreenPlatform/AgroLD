@@ -145,26 +145,33 @@ LIMIT 100`,
     params: ['AT4G18390']
   },
   {
-    label: 'Retrieve Proteins associated with a given QTL: <b>DTHD</b> (days to heading)',
-    query: `PREFIX obo:<http://purl.obolibrary.org/obo/>
-PREFIX uniprot:<http://purl.uniprot.org/uniprot/>
-PREFIX vocab:<vocabulary/>
-PREFIX graph1:<protein.annotations>
-PREFIX graph2:<qtl.annotations>
-PREFIX qtl: <http://www.identifiers.org/gramene.qtl/AQAT004> # DTHD 
+    label: 'Retrieve protein-protein interactions of <b>Q93V43</b> (protein encoded by AT4G18390)',
+    // Replaces a QTL pattern that always returned empty: vocab:has_trait and
+    // the GRAPH <protein.annotations>/<qtl.annotations> aliases have zero
+    // triples in the live store (same vocabulary-drift class of bug as the
+    // wheat root-development pattern fixed earlier). Real PPI data comes
+    // from StringDB, imported via obo:RO_0002461 ("partner in") association
+    // nodes -- same predicate proteins.dao.get_protein_protein_interactions
+    // uses for the Advanced Search PPI tab. Each association node carries
+    // the partner (as a string:TAXON.ACCESSION id, rebuilt into a UniProt
+    // IRI below) and rdf:value (STRING's combined confidence score, 0-1000).
+    // Q93V43 (TCP2_ARATH) is the protein sio:SIO_010078 ("is encoded by")
+    // links to gene AT4G18390, confirmed live to have 8 high-confidence
+    // interaction partners.
+    query: `PREFIX ro:<http://purl.obolibrary.org/obo/>
+PREFIX protein:<http://purl.uniprot.org/uniprot/Q93V43>
 
-SELECT distinct ?id ?name 
+SELECT DISTINCT ?Id ?Name ?Score (?partner AS ?URI)
 WHERE {
- GRAPH graph1: {
-  ?id vocab:has_trait ?to.
-  ?id rdfs:label ?name.
- }
- GRAPH graph2: {
-  qtl: vocab:has_trait ?to.
- }
+  protein: ro:RO_0002461 ?assoc.
+  ?assoc ro:RO_0002463 ?target.
+  ?assoc rdf:value ?Score.
+  BIND(IRI(CONCAT('http://purl.uniprot.org/uniprot/', REPLACE(STR(?target), '^.*string:[0-9]+\\\\.', ''))) AS ?partner)
+  OPTIONAL { ?partner rdfs:label ?Name. }
+  BIND(REPLACE(str(?partner), '^.*(#|/)', "") AS ?Id).
 }
-ORDER BY ?name`,
-    params: []
+ORDER BY DESC(?Score) ?Id`,
+    params: ['Q93V43']
   },
   {
     label: 'Get the ID corresponding to the ontology term "<b>homoaconitate hydratase activity</b>"',
