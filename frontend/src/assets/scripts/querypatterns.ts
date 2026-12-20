@@ -150,6 +150,26 @@ LIMIT 100`,
     params: ['AT4G18390']
   },
   {
+    label: 'Retrieve regulator genes of <b>AT4G18390</b>',
+    // obo:RO_0002211 ("regulates") is the same predicate AT4G18390's own
+    // triple set shows it asserted FROM (AT4G18390 regulates many AT1G...
+    // genes) -- this pattern queries it in the opposite direction (?regulator
+    // RO_0002211 gene:) to get the genes that regulate the given gene, not
+    // the ones it regulates. Confirmed live: 12 results for AT4G18390, each
+    // with a human-readable rdfs:label (LHY, MYB13, MYB51, ...).
+    query: `PREFIX obo:<http://purl.obolibrary.org/obo/>
+PREFIX gene:<http://purl.agrold.org/resource/AT4G18390>
+
+SELECT DISTINCT ?Id ?Name (?regulator AS ?URI)
+WHERE {
+  ?regulator obo:RO_0002211 gene:.
+  OPTIONAL { ?regulator rdfs:label ?Name. }
+  BIND(REPLACE(str(?regulator), '^.*(#|/)', "") AS ?Id).
+}
+ORDER BY ?Id`,
+    params: ['AT4G18390']
+  },
+  {
     label: 'Retrieve protein-protein interactions of <b>Q93V43</b> (protein encoded by AT4G18390)',
     // Replaces a QTL pattern that always returned empty: vocab:has_trait and
     // the GRAPH <protein.annotations>/<qtl.annotations> aliases have zero
