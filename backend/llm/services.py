@@ -256,7 +256,7 @@ def _generate_openai(message: str, history: list[dict], context: str = "") -> st
     messages.append({"role": "user", "content": message})
 
     response = requests.post(
-        "https://api.openai.com/v1/chat/completions",
+        f"{settings.LLM_BASE_URL}/chat/completions",
         headers={"Authorization": f"Bearer {settings.LLM_API_KEY}"},
         json={"model": settings.LLM_MODEL, "messages": messages},
         timeout=60,
