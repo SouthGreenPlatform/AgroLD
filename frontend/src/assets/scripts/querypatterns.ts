@@ -175,21 +175,30 @@ ORDER BY DESC(?Score) ?Id`,
   },
   {
     label: 'Get the ID corresponding to the ontology term "<b>homoaconitate hydratase activity</b>"',
+    // Rewritten (2026-12-20): the exact-match form ("..."^^xsd:string)
+    // always returned empty -- confirmed live that ontology labels are
+    // stored as plain literals, not typed xsd:string, so Virtuoso's literal
+    // equality never held (matching with just FILTER(STR(?label) = "...")
+    // did work, proving it's a typing mismatch, not a label text error).
+    // Beyond that type fix, also switched from an exact match to a
+    // case-insensitive substring one (CONTAINS/LCASE): the original
+    // single-result LIMIT 1 form is brittle against the slightest wording
+    // difference (confirmed live with "jasmonic acid mediated signaling
+    // pathway", a 1-word-off typo would already have missed it), so this
+    // now returns every term whose label contains the search text, shortest
+    // label first (closest to an exact match), letting the user pick the
+    // right one from several candidates instead of silently getting zero.
     query: `PREFIX owl: <http://www.w3.org/2002/07/owl#>
 
-SELECT ?id
-WHERE { 
- {
-  SELECT ?subject
-  WHERE
-  {
-   ?subject rdfs:label "homoaconitate hydratase activity"^^xsd:string .
-   ?subject a owl:Class .
-  }limit 1
- }
- BIND(REPLACE(str(?subject), '^.*(#|/)', "") AS ?localname)
- BIND(REPLACE(?localname, "_", ":") as ?id).
-}`,
+SELECT ?id ?label
+WHERE {
+  ?subject rdfs:label ?label.
+  ?subject a owl:Class.
+  FILTER(CONTAINS(LCASE(STR(?label)), LCASE("homoaconitate hydratase activity")))
+  BIND(REPLACE(REPLACE(str(?subject), '^.*(#|/)', ""), "_", ":") AS ?id).
+}
+ORDER BY STRLEN(?label)
+LIMIT 20`,
     params: ['homoaconitate hydratase activity']
   },
   {
