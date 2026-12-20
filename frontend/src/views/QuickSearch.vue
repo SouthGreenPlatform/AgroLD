@@ -8,7 +8,24 @@ onMounted(async () => {
   await addPlugin('/scripts/introjs/intro.js');
   await addPlugin('/scripts/dots.js');
 
-  const win = window as unknown as { init?: () => void };
+  // dots.js only assigns its own `canvas`/`ctx` globals inside its own
+  // `window.onload` handler -- which never fires again here, since the
+  // script is injected well after the page's real load event. Calling its
+  // init() without this threw "Cannot set properties of undefined (setting
+  // 'width')" on canvas.width, which aborted this whole async handler
+  // (uncaught, no try/catch around it) before it reached the code below --
+  // so the search form's action was never pointed at FACETED_URL, and
+  // submitting a keyword just reloaded this same page instead of searching.
+  const canvasEl = document.querySelector<HTMLCanvasElement>('canvas');
+  const win = window as unknown as {
+    canvas?: HTMLCanvasElement;
+    ctx?: CanvasRenderingContext2D | null;
+    init?: () => void;
+  };
+  if (canvasEl) {
+    win.canvas = canvasEl;
+    win.ctx = canvasEl.getContext('2d');
+  }
   if (typeof win.init === 'function') {
     win.init();
   }
