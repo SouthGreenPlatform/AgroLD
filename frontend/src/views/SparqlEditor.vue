@@ -217,7 +217,7 @@ function renderTable(data: unknown) {
   const vars = container?.head?.vars || [];
   const bindings = container?.results?.bindings || [];
   if (!vars.length) {
-    tableOutput.value = '<p style="color:var(--color-text-secondary);font-family:var(--font-sans);font-size:13px;padding:8px">Aucune variable détectée.</p>';
+    tableOutput.value = '<p style="color:var(--color-text-secondary);font-family:var(--font-sans);font-size:13px;padding:8px">No variables detected.</p>';
     return;
   }
 
@@ -240,7 +240,7 @@ function renderTable(data: unknown) {
   });
   html += '</tbody></table>';
   if (bindings.length > 50) {
-    html += `<p style="font-family:var(--font-sans);font-size:12px;color:var(--color-text-secondary);margin-top:8px">${bindings.length - 50} résultats supplémentaires non affichés.</p>`;
+    html += `<p style="font-family:var(--font-sans);font-size:12px;color:var(--color-text-secondary);margin-top:8px">${bindings.length - 50} additional result${bindings.length - 50 === 1 ? '' : 's'} not shown.</p>`;
   }
   tableOutput.value = html;
 }
@@ -469,7 +469,7 @@ onMounted(() => {
   if (fromChat) {
     query.value = fromChat;
     localStorage.removeItem('sparql-query-from-chat');
-    setStatus('Requête chargée depuis la discussion', '');
+    setStatus('Query loaded from chat', '');
   }
   nextTick(() => {
     updateLabelOverflow();
