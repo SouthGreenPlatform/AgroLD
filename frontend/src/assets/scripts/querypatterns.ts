@@ -202,23 +202,27 @@ LIMIT 20`,
     params: ['homoaconitate hydratase activity']
   },
   {
-    label: 'Get the name of the ontological element that has the ID "<b>GO:0003824</b>"',
+    label: 'Get the name of the ontological element that has the ID "<b>GO:0009753</b>"',
+    // Rewritten (2026-12-20): the original pattern went through
+    // rdfs:subClassOf + an unanchored suffix REGEX to locate ?subject,
+    // instead of just building its IRI directly from the ID -- a term with
+    // no asserted rdfs:subClassOf triple of its own (confirmed live: a
+    // leaf/root term with nothing below or no parent asserted) silently
+    // returned nothing, and even when a subClassOf triple did exist, the
+    // unanchored "$"-only REGEX made this a slow full scan (confirmed live:
+    // up to ~6s on GO:0003824, vs <0.1s below). OBO ontology IDs map
+    // directly to their IRI (GO:0009753 -> obo:GO_0009753), so there is no
+    // need to search for ?subject at all.
     query: `PREFIX owl: <http://www.w3.org/2002/07/owl#>
+PREFIX obo:<http://purl.obolibrary.org/obo/>
 
-SELECT distinct ?OntoTerm
-WHERE { 
- {
-  SELECT ?subject
-  WHERE
-  {
-   ?subject rdfs:subClassOf ?o.
-   FILTER REGEX(STR(?subject), CONCAT(REPLACE("GO:0003824", ":", "_"), "$"))
-  }limit 1
- }
- ?subject rdfs:label ?OntoTerm .
- ?subject a owl:Class .
+SELECT DISTINCT ?OntoTerm
+WHERE {
+  BIND(IRI(CONCAT(STR(obo:), REPLACE("GO:0009753", ":", "_"))) AS ?subject)
+  ?subject rdfs:label ?OntoTerm.
+  ?subject a owl:Class.
 }`,
-    params: ['GO:0003824']
+    params: ['GO:0009753']
   },
   {
     label: 'Get protein ids associated with the ontological id <b>GO:0003824</b>',
