@@ -2,6 +2,11 @@ export interface QueryPattern {
   label: string;
   query: string;
   params: string[];
+  // Optional, same length/order as params: a short semantic name shown
+  // next to each Settings field (e.g. "Species") instead of just the
+  // raw value being replaced. Omit to keep the generic "Replace «value»
+  // by:" label.
+  paramLabels?: string[];
 }
 
 export const prefixes = `BASE <http://www.southgreen.fr/agrold/>
@@ -307,6 +312,7 @@ WHERE {
   FILTER(?start >= 1000 && ?start <= 30000)
 }
 ORDER BY ?start`,
-    params: ['39947', '1', '1000', '30000']
+    params: ['39947', '1', '1000', '30000'],
+    paramLabels: ['Species (NCBI taxon id)', 'Chromosome', 'Start', 'End']
   }
 ];
