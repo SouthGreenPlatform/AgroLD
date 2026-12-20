@@ -92,6 +92,10 @@ GRAMENE_GENES_URL = os.environ.get(
 LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "none")
 LLM_API_KEY = os.environ.get("LLM_API_KEY", "")
 LLM_MODEL = os.environ.get("LLM_MODEL", "claude-sonnet-5")
+# Only read for LLM_PROVIDER=openai: lets an OpenAI-compatible provider
+# (Azure OpenAI, a self-hosted gateway, ILAAS, ...) be used instead of the
+# real api.openai.com, by pointing this at that provider's own base URL.
+LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "https://api.openai.com/v1")
 
 REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": [
