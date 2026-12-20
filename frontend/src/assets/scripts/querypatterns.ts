@@ -225,26 +225,35 @@ WHERE {
     params: ['GO:0009753']
   },
   {
-    label: 'Get protein ids associated with the ontological id <b>GO:0003824</b>',
-    query: `SELECT DISTINCT ?proteinId
-WHERE
-{
-  { 
-    SELECT ?ontoElt
-    WHERE
-    {
-      ?ontoElt rdfs:subClassOf ?ontoEltClass.
-      FILTER REGEX(STR(?ontoElt), CONCAT(REPLACE("GO:0003824", ":", "_"), "$"))
-    } limit 1
-  }
-  ?protein ?predicate ?ontoElt .
-  ?protein rdfs:subClassOf <http://purl.obolibrary.org/obo/SO_0000104> .
-  BIND(REPLACE(str(?protein), '^.*(#|/)', "") AS ?proteinId) .
+    label: 'Get protein ids associated with the ontological id <b>GO:0009753</b>',
+    // Rewritten (2026-12-20): the original pattern's final join,
+    // ?protein rdfs:subClassOf <obo:SO_0000104>, matches zero triples
+    // anywhere in the store (confirmed live) -- it always returned empty,
+    // for GO:0003824 (the previous example) just as much as for any other
+    // term, so this wasn't specific to the example id. The real predicate
+    // linking a protein to a GO term is vocab:classifiedWith (confirmed
+    // live at http://purl.agrold.org/vocabulary/classifiedWith -- note
+    // http, not https, which silently matches nothing), but it's also used
+    // from other subject types (InterPro ids, Oryzabase gene ids, keyword
+    // resources all "classifiedWith" a term too), so a namespace filter on
+    // ?protein (http://purl.uniprot.org/uniprot/) keeps this pattern to
+    // actual proteins specifically, as its label promises. Example id
+    // switched to GO:0009753 (checked with the user first): confirmed live
+    // 827 matching UniProt proteins, vs 0 for the old query shape.
+    query: `PREFIX vocab:<http://purl.agrold.org/vocabulary/>
+PREFIX obo:<http://purl.obolibrary.org/obo/>
+
+SELECT DISTINCT ?proteinId
+WHERE {
+  BIND(IRI(CONCAT(STR(obo:), REPLACE("GO:0009753", ":", "_"))) AS ?ontoElt)
+  ?protein vocab:classifiedWith ?ontoElt.
+  FILTER(STRSTARTS(STR(?protein), "http://purl.uniprot.org/uniprot/"))
+  BIND(REPLACE(str(?protein), '^.*(#|/)', "") AS ?proteinId).
 }
-ORDER BY ?protein
+ORDER BY ?proteinId
 LIMIT 5 # page size > 0
 OFFSET 0 # page number >= 0`,
-    params: ['GO:0003824']
+    params: ['GO:0009753']
   },
   {
     label: 'Get QTL ids associated with the ontological id <b>EO:0007403</b>',
