@@ -80,57 +80,35 @@ WHERE {
   },
   {
     label: 'Identify Wheat proteins that are involved in root development.',
+    // Rewritten (2026-12-20): the original pattern restricted to GRAPH
+    // <protein.annotations> and matched via vocab:taxon / vocab:has_annotation
+    // / vocab:evidence_code / vocab:evidence -- confirmed live that every one
+    // of those has zero triples anywhere in the store (the same vocabulary-
+    // drift class of bug as the "Fix SPARQL vocabulary drift" commit), so the
+    // pattern always returned empty, for any species. The real data lives in
+    // per-species named graphs (http://purl.agrold.org/graph/species/<taxon>,
+    // confirmed live for wheat: 4565 = Triticum aestivum, 4572 = another wheat
+    // accession, both with hundreds of matching triples), and the GO-term
+    // link itself is a plain triple (seen live as rdfs:seeAlso, hence the
+    // wildcard ?p below, matching the predicate-agnostic style already used
+    // by this file's other ontology-association patterns) -- no separate
+    // evidence/evidence_code annotation data exists to join against, so those
+    // columns are dropped rather than left to silently return nothing.
     query: `PREFIX obo:<http://purl.obolibrary.org/obo/>
-PREFIX taxon:<http://purl.obolibrary.org/obo/NCBITaxon_>
-PREFIX uniprot:<http://purl.uniprot.org/uniprot/>
-PREFIX vocab:<vocabulary/>
-PREFIX graph:<protein.annotations>
 
-SELECT distinct ?protein ?name ?evidence ?evidence_label ?evidence_code
+SELECT distinct ?protein ?name
 WHERE {
- GRAPH graph: {
-    {
-     ?protein vocab:taxon taxon:4565.
-     ?protein rdfs:label ?name.
-      {     
-       ?protein ?p obo:GO_0048364.
-       ?protein vocab:has_annotation ?bp.
-       ?bp rdf:subject ?protein.
-       ?bp rdf:object obo:GO_0048364.
-       ?bp vocab:evidence_code ?evidence_code.
-       ?bp vocab:evidence ?evidence.       
-      } UNION {
-       ?protein ?p obo:GO_2000280.
-       ?bp rdf:subject ?protein.
-       ?protein vocab:has_annotation ?bp. 
-       ?bp rdf:object obo:GO_2000280.
-       ?bp vocab:evidence_code ?evidence_code.
-       ?bp vocab:evidence ?evidence.
-      }
-    } UNION {
-     ?protein vocab:taxon taxon:4572.
-     ?protein rdfs:label ?name.
-      {     
-       ?protein ?p obo:GO_0048364.
-       ?protein vocab:has_annotation ?bp.
-       ?bp rdf:subject ?protein.
-       ?bp rdf:object obo:GO_0048364.
-       ?bp vocab:evidence_code ?evidence_code.
-       ?bp vocab:evidence ?evidence.       
-      } UNION {
-       ?protein ?p obo:GO_2000280.
-       ?bp rdf:subject ?protein.
-       ?protein vocab:has_annotation ?bp. 
-       ?bp rdf:object obo:GO_2000280.
-       ?bp vocab:evidence_code ?evidence_code.
-       ?bp vocab:evidence ?evidence.               
-      }    
+  {
+    GRAPH <http://purl.agrold.org/graph/species/4565> {
+      ?protein rdfs:label ?name.
+      { ?protein ?p obo:GO_0048364. } UNION { ?protein ?p obo:GO_2000280. }
     }
- }
-    GRAPH ?g {
-    ?evidence rdfs:label ?evidence_label.
-
+  } UNION {
+    GRAPH <http://purl.agrold.org/graph/species/4572> {
+      ?protein rdfs:label ?name.
+      { ?protein ?p obo:GO_0048364. } UNION { ?protein ?p obo:GO_2000280. }
     }
+  }
 }`,
     params: []
   },
