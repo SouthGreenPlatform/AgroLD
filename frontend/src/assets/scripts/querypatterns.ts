@@ -256,30 +256,6 @@ OFFSET 0 # page number >= 0`,
     params: ['GO:0009753']
   },
   {
-    label: 'Get QTL ids associated with the ontological id <b>EO:0007403</b>',
-    query: `SELECT DISTINCT ?qtlId
-WHERE
-{
-  { 
-    SELECT ?ontoElt
-    WHERE
-    {
-      ?ontoElt rdfs:subClassOf ?ontoEltClass.
-      FILTER REGEX(STR(?ontoElt), CONCAT(REPLACE("EO:0007403", ":", "_"), "$"))
-    } limit 1
-  }
-  GRAPH <qtl.annotations>{
-    ?qtl ?predicate ?ontoElt .
-    ?qtl rdfs:subClassOf <http://purl.obolibrary.org/obo/SO_0000771> .
-    BIND(REPLACE(str(?qtl), '^.*(#|/)', "") AS ?qtlId) .
-  }
-}
-ORDER BY ?qtl
-LIMIT 5 # page size > 0
-OFFSET 0 # page number >= 0`,
-    params: ['EO:0007403']
-  },
-  {
     label: 'Describe <b>uniprot:P0C127</b>',
     query: `PREFIX uniprot:<http://purl.uniprot.org/uniprot/>
 SELECT ?property ?hasValue ?isValueOf
