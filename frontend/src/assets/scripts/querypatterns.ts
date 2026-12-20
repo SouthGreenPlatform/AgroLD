@@ -135,23 +135,26 @@ WHERE {
     params: []
   },
   {
-    label: 'Retrieve genes that participate in a given pathway: <b>Galactosyl Transferase</b>',
-    query: `PREFIX obo:<http://purl.obolibrary.org/obo/>
-PREFIX uniprot:<http://purl.uniprot.org/uniprot/>
-PREFIX vocab:<vocabulary/>
-PREFIX graph:<gramene.cyc>
-PREFIX pathway:<biocyc.pathway/PWY-5338>
+    label: 'Retrieve orthologous genes of <b>AT4G18390</b> (Arabidopsis thaliana)',
+    // Replaces a pathway pattern that always returned empty: vocab:is_agent_in
+    // has zero triples in the live store, and there are zero Pathway-typed
+    // entities in the dataset at all (confirmed live, see CLAUDE.md's
+    // technical-debt notes) -- not a predicate-naming fix, the underlying
+    // pathway data was simply never loaded. sio:SIO_000558 ("is orthologous
+    // to") is confirmed live and symmetric (asserted in both directions
+    // already), same predicate genes.dao's Orthology tab uses.
+    query: `PREFIX sio:<http://semanticscience.org/resource/>
+PREFIX gene:<http://purl.agrold.org/resource/AT4G18390>
 
-SELECT DISTINCT ?gene ?name ?taxon_name
+SELECT DISTINCT ?Id ?Name (?other AS ?URI)
 WHERE {
- GRAPH graph: {
-  ?gene vocab:is_agent_in pathway:. 
-  ?gene rdfs:label ?name.
-  ?gene vocab:taxon ?taxon_name.
- }
+  gene: sio:SIO_000558 ?other.
+  OPTIONAL { ?other rdfs:label ?Name. }
+  BIND(REPLACE(str(?other), '^.*(#|/)', "") AS ?Id).
 }
+ORDER BY ?Name
 LIMIT 100`,
-    params: []
+    params: ['AT4G18390']
   },
   {
     label: 'Retrieve Proteins associated with a given QTL: <b>DTHD</b> (days to heading)',
