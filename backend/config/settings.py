@@ -96,6 +96,13 @@ LLM_MODEL = os.environ.get("LLM_MODEL", "claude-sonnet-5")
 # (Azure OpenAI, a self-hosted gateway, ILAAS, ...) be used instead of the
 # real api.openai.com, by pointing this at that provider's own base URL.
 LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "https://api.openai.com/v1")
+# How long to wait (seconds) for the provider's chat completion request.
+# 60s is plenty for the real OpenAI/Anthropic APIs, but some
+# OpenAI-compatible providers (public-sector/institute-run endpoints in
+# particular) are noticeably slower -- confirmed 60s wasn't enough for one
+# such provider ("Albert", the French government's LLM API) to finish a
+# SPARQL-query-generation reply.
+LLM_TIMEOUT = int(os.environ.get("LLM_TIMEOUT", "60"))
 
 REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": [
