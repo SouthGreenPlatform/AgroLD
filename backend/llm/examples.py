@@ -173,9 +173,20 @@ EXAMPLES: list[tuple[str, str]] = [
 
 def build_examples_block() -> str:
     parts = [
-        "Known-working example SPARQL queries against this endpoint (adapt "
-        "them, don't just copy the example IRIs/literals verbatim unless "
-        "they match what the user asked for):"
+        "Known-working example SPARQL queries against this endpoint. Each "
+        "one is the correct, verified shape for a specific kind of "
+        "operation (e.g. parsing a FALDO location, or walking from a gene "
+        "to the GO terms of the protein it encodes). Reuse their exact "
+        "regex patterns and predicate paths verbatim whenever a question "
+        "needs that same operation -- do not invent a different regex or "
+        "a different predicate path for something an example already "
+        "shows. When a question needs more than one of these operations "
+        "at once (e.g. a location filter AND a GO-term filter), combine "
+        "the matching examples into a single query that satisfies all of "
+        "them, instead of solving only one and dropping the rest. Adapt "
+        "IRIs/literals to match what the user asked for, but keep the "
+        "underlying patterns unchanged unless the user's own data clearly "
+        "requires something else:"
     ]
     for label, query in EXAMPLES:
         parts.append(f"\n{label}:\n```sparql\n{PREFIXES}\n{query}\n```")
