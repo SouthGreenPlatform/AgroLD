@@ -17,7 +17,8 @@ LIMIT 10`;
 
 const endpoint = ref(SPAR_QL_ENDPOINT_URL || 'https://dbpedia.org/sparql');
 const format = ref('application/sparql-results+json');
-const timeout = ref('20000');
+const DEFAULT_TIMEOUT_MS = '20000';
+const timeout = ref(DEFAULT_TIMEOUT_MS);
 const nlq = ref('');
 const query = ref(defaultQuery);
 const fileNameToSaveAs = ref('query.sparql');
@@ -110,6 +111,11 @@ function selectPattern(index: number) {
   const pattern = patterns[index];
   query.value = prefixes + pattern.query;
   parameterValues.value = [...pattern.params];
+  // Reported as a bug: a pattern whose query genuinely needs longer than
+  // the editor's 20s default (e.g. a full per-graph scan) otherwise
+  // truncates with no indication why, unless the user happens to raise
+  // the Settings-panel timeout field by hand first.
+  timeout.value = String(pattern.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   setStatus(`Pattern selected : ${pattern.label}`, '');
 }
 
