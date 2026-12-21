@@ -132,6 +132,24 @@ EXAMPLES: list[tuple[str, str]] = [
         "OFFSET 0",
     ),
     (
+        "Get GO terms for a gene (genes are NOT directly vocab:classifiedWith a GO "
+        "term -- a gene's GO annotations are on the PROTEIN it encodes: hop from "
+        "the gene to its protein via sio:SIO_010078 (\"is encoded by\", asserted "
+        "FROM the gene TO the protein) first, then vocab:classifiedWith from "
+        "there)",
+        "PREFIX sio:<http://semanticscience.org/resource/>\n"
+        "PREFIX vocab:<http://purl.agrold.org/vocabulary/>\n"
+        "PREFIX obo:<http://purl.obolibrary.org/obo/>\n"
+        "PREFIX gene:<http://purl.agrold.org/resource/AT4G18390>\n\n"
+        "SELECT DISTINCT ?protein ?goTerm ?goLabel\n"
+        "WHERE {\n"
+        "  gene: sio:SIO_010078 ?protein.\n"
+        "  ?protein vocab:classifiedWith ?goTerm.\n"
+        "  FILTER(STRSTARTS(STR(?goTerm), STR(obo:)))\n"
+        "  OPTIONAL { ?goTerm rdfs:label ?goLabel. }\n"
+        "}",
+    ),
+    (
         "Retrieve genes of a species on a chromosome, start position in a range (position lives in a FALDO location IRI, not a separate predicate)",
         "PREFIX faldo:<http://biohackathon.org/resource/faldo#>\n\n"
         "SELECT DISTINCT ?gene ?start ?end ?strand\n"
