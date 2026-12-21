@@ -280,7 +280,7 @@ def _generate_anthropic(message: str, history: list[dict], context: str = "") ->
             "system": _system_prompt_with_context(context),
             "messages": messages,
         },
-        timeout=60,
+        timeout=settings.LLM_TIMEOUT,
     )
     response.raise_for_status()
     data = response.json()
@@ -296,7 +296,7 @@ def _generate_openai(message: str, history: list[dict], context: str = "") -> st
         f"{settings.LLM_BASE_URL}/chat/completions",
         headers={"Authorization": f"Bearer {settings.LLM_API_KEY}"},
         json={"model": settings.LLM_MODEL, "messages": messages},
-        timeout=60,
+        timeout=settings.LLM_TIMEOUT,
     )
     response.raise_for_status()
     data = response.json()
