@@ -16,6 +16,57 @@ PREFIX rdfs:<http://www.w3.org/2000/01/rdf-schema#>
 
 export const queryPatterns: QueryPattern[] = [
   {
+    label: 'Retrieve species graphs, with species name and triple count',
+    // Replaces the old "Retrieve list of graphs" pattern (removed: an
+    // unbound ?graph WHERE {GRAPH ?graph {?s ?p ?o}} scan over the whole
+    // quad store no longer completes within any reasonable timeout on the
+    // current data volume -- confirmed live, still 0 results after 60s).
+    // This pattern avoids that scan: AgroLD stores each species' data in
+    // its own named graph (http://purl.agrold.org/graph/species/<taxon
+    // id>), and every one of them has at least one Gene-typed resource, so
+    // binding rdf:type to a known, indexed class (vocab:Gene) discovers all
+    // 51 species graphs in well under a second -- instead of scanning
+    // every unbound triple in the store just to see which graph it's in.
+    // The actual per-graph triple COUNT(*) still has to scan each of those
+    // 51 graphs in full (there's no way around counting every triple to
+    // count every triple), which is the slow part: confirmed live at
+    // ~28s total. Needs a longer "Execution timeout" (Settings panel)
+    // than the editor's 20s default -- 40000 or more -- or Virtuoso's own
+    // timeout will truncate it before it finishes (same class of issue as
+    // the removed pattern, just for a bounded set of graphs this time).
+    // The species label itself is resolved the same way
+    // core.sparql_client.resolve_species_names does: the per-graph count
+    // is computed first (51 rows), label lookup only on that small result
+    // (not on every individual triple) -- doing it the other way around
+    // (OPTIONAL label lookup inside the per-triple join) was confirmed
+    // live to make Virtuoso evaluate it once per *triple* instead of once
+    // per *graph*, both far slower (~41s) and silently wrong (1 row
+    // instead of 51, from how OPTIONAL interacts with COUNT/GROUP BY in
+    // that position).
+    query: `PREFIX obo:<http://purl.obolibrary.org/obo/>
+PREFIX rdfs:<http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT ?graph ?species ?tripleCount
+WHERE {
+  {
+    SELECT ?graph (COUNT(*) AS ?tripleCount)
+    WHERE {
+      {
+        SELECT DISTINCT ?graph WHERE {
+          GRAPH ?graph { ?s a <http://purl.agrold.org/vocabulary/Gene> }
+        }
+      }
+      GRAPH ?graph { ?s2 ?p2 ?o2 }
+    }
+    GROUP BY ?graph
+  }
+  BIND(IRI(CONCAT(STR(obo:), "NCBITaxon_", REPLACE(STR(?graph), "^.*/", ""))) AS ?taxon)
+  OPTIONAL { ?taxon rdfs:label ?species. }
+}
+ORDER BY ?species`,
+    params: []
+  },
+  {
     label: 'Search terms by label',
     // Uses Virtuoso's free-text index (bif:contains) rather than an
     // unindexed regex() scan across every graph in the store: the regex
