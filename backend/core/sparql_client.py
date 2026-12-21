@@ -58,13 +58,28 @@ def clamp_timeout_ms(value: str | None, default_seconds: int) -> int:
     return max(MIN_QUERY_TIMEOUT, min(MAX_QUERY_TIMEOUT, round(seconds)))
 
 
+# How much longer the client socket timeout is given than Virtuoso's own
+# execution timeout. Confirmed live (production endpoint, "list of graphs"
+# pattern): when Virtuoso hits its own timeout, it doesn't just drop the
+# connection -- it gracefully aborts execution and sends back a (possibly
+# empty) partial result, which takes a little longer than the timeout
+# value itself (observed ~2s of extra network/serialization time). With
+# both timeouts set to the exact same value, as before, our client's own
+# socket timeout fires first essentially every time, turning Virtuoso's
+# graceful partial response into a hard "read operation timed out"
+# exception -- surfaced to the end user as a 502, even though Virtuoso
+# itself handled the request fine.
+_CLIENT_TIMEOUT_BUFFER_SECONDS = 10
+
+
 def _client(endpoint: str | None = None, timeout: int | None = None) -> SPARQLWrapper:
     timeout_seconds = timeout or settings.SPARQL_QUERY_TIMEOUT
     wrapper = SPARQLWrapper(endpoint or settings.SPARQL_ENDPOINT)
     wrapper.setReturnFormat(SPARQL_JSON)
     # Client-side socket timeout: Django won't hang past this even if
-    # Virtuoso never responds.
-    wrapper.setTimeout(timeout_seconds)
+    # Virtuoso never responds. Kept longer than Virtuoso's own timeout
+    # below, see _CLIENT_TIMEOUT_BUFFER_SECONDS.
+    wrapper.setTimeout(timeout_seconds + _CLIENT_TIMEOUT_BUFFER_SECONDS)
     # Virtuoso's own SPARQL-protocol extension parameter (milliseconds):
     # tells Virtuoso itself to abort query *execution* past this budget,
     # rather than just burning server CPU after our client gives up.
