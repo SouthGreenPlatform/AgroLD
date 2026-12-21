@@ -22,15 +22,6 @@ PREFIXES = (
 # redeclaring them).
 EXAMPLES: list[tuple[str, str]] = [
     (
-        "Retrieve list of graphs",
-        "SELECT distinct ?graph\n"
-        "WHERE {\n"
-        " GRAPH ?graph {\n"
-        "   ?subject ?predicate ?object.\n"
-        " }\n"
-        "}",
-    ),
-    (
         "Search ontology terms by label (free-text, via Virtuoso's bif:contains index)",
         "PREFIX rdfs:<http://www.w3.org/2000/01/rdf-schema#>\n\n"
         "SELECT DISTINCT ?term_id (?s1 AS ?term_id_uri) (?g AS ?graph) ?term_name\n"

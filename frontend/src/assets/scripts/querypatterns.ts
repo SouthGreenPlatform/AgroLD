@@ -16,20 +16,6 @@ PREFIX rdfs:<http://www.w3.org/2000/01/rdf-schema#>
 
 export const queryPatterns: QueryPattern[] = [
   {
-    label: 'Retrieve list of graphs',
-    // No FILTER or ORDER BY on ?graph here: on this endpoint, Virtuoso can
-    // enumerate distinct graphs almost instantly on its own, but either of
-    // those clauses makes it fall back to a full quad-store scan that
-    // reliably exceeds the query timeout.
-    query: `SELECT distinct ?graph
-WHERE {
- GRAPH ?graph {
-   ?subject ?predicate ?object.
- }
-}`,
-    params: []
-  },
-  {
     label: 'Search terms by label',
     // Uses Virtuoso's free-text index (bif:contains) rather than an
     // unindexed regex() scan across every graph in the store: the regex
