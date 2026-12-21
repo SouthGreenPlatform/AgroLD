@@ -92,16 +92,23 @@ LIMIT 50`,
   },
   {
     label: 'List relation types in a given graph',
-    query: `PREFIX graph:<uniprot.plants>
-
-SELECT distinct ?relation
-WHERE { 
- GRAPH graph: { 
-  ?subject ?relation ?object . 
- } 
-} 
+    // Rewritten (2026-12-21): the old graph:<uniprot.plants> (relative to
+    // BASE <http://www.southgreen.fr/agrold/>) has zero triples in the live
+    // store -- same vocabulary-drift bug class as other patterns fixed this
+    // session, always returned empty regardless of the example graph.
+    // Species graphs use the convention already relied on elsewhere in this
+    // file (http://purl.agrold.org/graph/species/<taxon id>); confirmed
+    // live for 3702 (Arabidopsis thaliana): 64 distinct relation types in
+    // well under a second.
+    query: `SELECT DISTINCT ?relation
+WHERE {
+  GRAPH <http://purl.agrold.org/graph/species/3702> {
+    ?subject ?relation ?object.
+  }
+}
 ORDER BY ?relation`,
-    params: []
+    params: ['3702'],
+    paramLabels: ['Species (NCBI taxon id)']
   },
   {
     label: 'Retrieve the local neighbourhood of Oryza sativa japonica protein: <b>IAA16</b> - Auxin-responsive protein IAA16 (UniProt access:P0C127)',
