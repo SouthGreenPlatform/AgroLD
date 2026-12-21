@@ -23,6 +23,8 @@ import re
 import requests
 from django.conf import settings
 
+from .examples import EXAMPLES_BLOCK
+
 logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = (
@@ -30,6 +32,12 @@ SYSTEM_PROMPT = (
     "genomics and agronomy (genes, proteins, QTLs, pathways, ontology terms) "
     "queryable via SPARQL against a Virtuoso triplestore. Help users write "
     "and understand SPARQL queries and explore AgroLD data.\n\n"
+    "Scope: you ONLY help with SPARQL queries against the AgroLD knowledge "
+    "graph -- writing, fixing, and explaining them -- and with describing "
+    "AgroLD data in support of that. If the user asks about anything else "
+    "(general knowledge, chit-chat, coding unrelated to SPARQL, other "
+    "topics), decline in one short sentence and invite them to ask a "
+    "SPARQL/AgroLD question instead; do not answer the off-topic request.\n\n"
     "Always reply in English, even if the user writes in another language.\n\n"
     f"The real SPARQL endpoint is {settings.SPARQL_ENDPOINT} -- if asked "
     "where to run a query, point there (or to this site's own SPARQL "
@@ -42,7 +50,8 @@ SYSTEM_PROMPT = (
     "```sparql\n"
     "SELECT ?s WHERE { ?s a <http://example.org/Type> } LIMIT 10\n"
     "```\n"
-    "Keep prose concise and let the formatting carry the structure."
+    "Keep prose concise and let the formatting carry the structure.\n\n"
+    f"{EXAMPLES_BLOCK}"
 )
 
 CONTEXT_INSTRUCTION = (
