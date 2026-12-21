@@ -219,6 +219,29 @@ def _build_context(message: str) -> str:
     return _format_cbd(uri, rows)
 
 
+# The only roles a client-supplied history entry may legitimately carry:
+# the frontend is stateless and resends the real prior turns verbatim, which
+# are genuinely "user"/"assistant" messages. "system" (or anything else) is
+# never legitimate here -- it would let a client inject its own instruction
+# into the conversation sent to the provider, positioned after our real
+# system prompt. Any other role is coerced down to "user" rather than
+# dropped, so the message content isn't silently discarded, but it never
+# gets to claim elevated trust it wasn't actually given.
+_ALLOWED_HISTORY_ROLES = {"user", "assistant"}
+
+
+def _sanitize_history(history: list[dict]) -> list[dict]:
+    sanitized = []
+    for h in history:
+        if not isinstance(h, dict):
+            continue
+        role = h.get("role")
+        if role not in _ALLOWED_HISTORY_ROLES:
+            role = "user"
+        sanitized.append({"role": role, "text": str(h.get("text", ""))})
+    return sanitized
+
+
 def generate_reply(message: str, history: list[dict] | None = None) -> str:
     provider = settings.LLM_PROVIDER
     if provider not in ("anthropic", "openai"):
@@ -226,9 +249,10 @@ def generate_reply(message: str, history: list[dict] | None = None) -> str:
             "No LLM provider configured. Set LLM_PROVIDER=anthropic|openai and LLM_API_KEY."
         )
     context = _build_context(message)
+    safe_history = _sanitize_history(history or [])
     if provider == "anthropic":
-        return _generate_anthropic(message, history or [], context)
-    return _generate_openai(message, history or [], context)
+        return _generate_anthropic(message, safe_history, context)
+    return _generate_openai(message, safe_history, context)
 
 
 def _system_prompt_with_context(context: str) -> str:
