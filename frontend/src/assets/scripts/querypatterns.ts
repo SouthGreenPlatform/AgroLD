@@ -7,6 +7,11 @@ export interface QueryPattern {
   // raw value being replaced. Omit to keep the generic "Replace «value»
   // by:" label.
   paramLabels?: string[];
+  // Optional: the "Execution timeout" (ms) to apply when this pattern is
+  // selected, for one that's known to genuinely need longer than the
+  // editor's own default (e.g. a pattern whose query does a full scan
+  // over several graphs). Omit to leave the current timeout field alone.
+  timeoutMs?: number;
 }
 
 export const prefixes = `BASE <http://www.southgreen.fr/agrold/>
@@ -30,10 +35,11 @@ export const queryPatterns: QueryPattern[] = [
     // The actual per-graph triple COUNT(*) still has to scan each of those
     // 51 graphs in full (there's no way around counting every triple to
     // count every triple), which is the slow part: confirmed live at
-    // ~28s total. Needs a longer "Execution timeout" (Settings panel)
-    // than the editor's 20s default -- 40000 or more -- or Virtuoso's own
-    // timeout will truncate it before it finishes (same class of issue as
-    // the removed pattern, just for a bounded set of graphs this time).
+    // ~28s total -- longer than the editor's 20s default "Execution
+    // timeout", so timeoutMs below raises it automatically when this
+    // pattern is selected (reported as a bug: relying on the user to bump
+    // the Settings-panel field by hand doesn't scale to anyone who hasn't
+    // read this comment).
     // The species label itself is resolved the same way
     // core.sparql_client.resolve_species_names does: the per-graph count
     // is computed first (51 rows), label lookup only on that small result
@@ -64,7 +70,8 @@ WHERE {
   OPTIONAL { ?taxon rdfs:label ?species. }
 }
 ORDER BY ?species`,
-    params: []
+    params: [],
+    timeoutMs: 40000
   },
   {
     label: 'Search terms by label',
