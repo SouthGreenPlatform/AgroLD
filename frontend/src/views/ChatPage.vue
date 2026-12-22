@@ -93,6 +93,19 @@ function looksLikeSparql(text = ''): boolean {
   return false
 }
 
+// Whether `text` has at least one fenced code block that renderMarkdown
+// will already give its own per-block "Open in SPARQL Editor" actions —
+// used to skip the message-level fallback button in that case, so a
+// multi-block reply doesn't get a redundant, ambiguous extra button.
+function hasFencedSparqlBlock(text = ''): boolean {
+  const re = /```(\w*)\n?([\s\S]*?)```/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(text))) {
+    if (m[1].toLowerCase() === 'sparql' || looksLikeSparqlCode(m[2].trim())) return true
+  }
+  return false
+}
+
 function extractSparql(text = ''): string {
   let cleaned = text.replace(/```sparql/gi, '').replace(/```/g, '').trim()
   const fenceMatch = text.match(/```sparql\s*([\s\S]*?)\s*```/i)
@@ -118,6 +131,15 @@ function renderInline(text = ''): string {
   return out
 }
 
+// A reply can contain more than one fenced block (e.g. one query to test
+// the connection, another to answer the actual question) — detect SPARQL
+// per block, not per message, so each gets its own, independently correct
+// "Open in SPARQL Editor"/"Download" actions rather than a single
+// message-level action that can only ever target the first block.
+function looksLikeSparqlCode(code = ''): boolean {
+  return /\b(select|construct|ask|describe|prefix)\b/i.test(code)
+}
+
 // Minimal Markdown -> HTML renderer for LLM replies: headers, bold/italic,
 // inline code, fenced code blocks (tagged sparql or otherwise), and
 // ordered/unordered lists. Deliberately small and dependency-free rather
@@ -129,8 +151,17 @@ function renderMarkdown(text = ''): string {
   // per-line trimming intact and is matched as a whole line below, never
   // passed through inline rendering/escaping like ordinary text would be.
   const withoutCode = text.replace(/```(\w*)\n?([\s\S]*?)```/g, (_m, lang, code) => {
+    const trimmedCode = code.trim()
     const cls = lang ? ` class="lang-${escapeHtml(lang)}"` : ''
-    codeBlocks.push(`<pre class="chat-code-block"><code${cls}>${escapeHtml(code.trim())}</code></pre>`)
+    let block = `<pre class="chat-code-block"><code${cls}>${escapeHtml(trimmedCode)}</code></pre>`
+    if (lang.toLowerCase() === 'sparql' || looksLikeSparqlCode(trimmedCode)) {
+      // encodeURIComponent only ever produces characters that are safe
+      // unquoted or double-quoted in an HTML attribute (no literal ", <,
+      // >, or &), so this needs no separate HTML-escaping of the query.
+      const encoded = encodeURIComponent(trimmedCode)
+      block += `<div class="bubble_actions"><button type="button" class="yasrbtn" data-sparql-action="open" data-sparql="${encoded}">Open in SPARQL Editor</button><button type="button" class="yasrbtn" data-sparql-action="download" data-sparql="${encoded}">Download</button></div>`
+    }
+    codeBlocks.push(block)
     return `\n@@CODEBLOCK${codeBlocks.length - 1}@@\n`
   })
 
@@ -199,6 +230,19 @@ function openInSparqlEditor(text = '') {
   }
 }
 
+// Event delegation for the per-code-block actions injected as raw HTML by
+// renderMarkdown (v-html content isn't compiled by Vue, so it can't carry
+// its own @click bindings).
+function handleBubbleClick(event: MouseEvent) {
+  const target = (event.target as HTMLElement).closest('[data-sparql-action]') as HTMLElement | null
+  if (!target) return
+  const encoded = target.dataset.sparql
+  if (!encoded) return
+  const query = decodeURIComponent(encoded)
+  if (target.dataset.sparqlAction === 'open') openInSparqlEditor(query)
+  else if (target.dataset.sparqlAction === 'download') downloadSparql(query)
+}
+
 function downloadSparql(text = '') {
   const cleaned = extractSparql(text)
   const blob = new Blob([cleaned], { type: 'text/plain' })
@@ -247,11 +291,11 @@ function handleKeydown(event: KeyboardEvent) {
         <div class="chat_messages" ref="messagesRef">
           <div v-for="(m, i) in store.messages" :key="i" class="chat_msg" :data-role="m.role">
             <div class="bubble" :class="m.role">
-              <div class="bubble_text" v-html="renderMarkdown(m.text)"></div>
-              <!-- <div v-if="m.role === 'assistant' && looksLikeSparql(m.text)" class="bubble_actions">
+              <div class="bubble_text" v-html="renderMarkdown(m.text)" @click="handleBubbleClick"></div>
+              <div v-if="m.role === 'assistant' && looksLikeSparql(m.text) && !hasFencedSparqlBlock(m.text)" class="bubble_actions">
                 <button class="yasrbtn" type="button" @click="openInSparqlEditor(m.text)">Open in SPARQL Editor</button>
                 <button class="yasrbtn" type="button" @click="downloadSparql(m.text)">Download</button>
-              </div> -->
+              </div>
             </div>
           </div>
         </div>
@@ -595,14 +639,16 @@ h1 {
   box-shadow: none;
 }
 
-.bubble .bubble_actions {
+.bubble .bubble_actions,
+.bubble_text :deep(.bubble_actions) {
   margin-top: 12px;
   display: flex;
   flex-wrap: wrap;
   gap: 10px
 }
 
-.bubble .bubble_actions .yasrbtn {
+.bubble .bubble_actions .yasrbtn,
+.bubble_text :deep(.bubble_actions .yasrbtn) {
   padding: 10px 14px;
   border-radius: 999px;
   background: #0f6912;
@@ -612,7 +658,8 @@ h1 {
   font-size: 13px;
 }
 
-.bubble .bubble_actions .yasrbtn:hover {
+.bubble .bubble_actions .yasrbtn:hover,
+.bubble_text :deep(.bubble_actions .yasrbtn:hover) {
   background: #86b817;
 }
 
