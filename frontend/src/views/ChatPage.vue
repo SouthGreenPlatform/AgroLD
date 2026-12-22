@@ -140,6 +140,19 @@ function looksLikeSparqlCode(code = ''): boolean {
   return /\b(select|construct|ask|describe|prefix)\b/i.test(code)
 }
 
+// Mirrors backend/core/sparql_client.py's is_read_only_query -- same
+// keyword list, same word-boundary/case-insensitive match -- so a block
+// only ever gets one-click "Open in SPARQL Editor"/"Download" actions
+// when it couldn't modify the triplestore even against a custom endpoint
+// the Editor's own backend read-only check doesn't cover. A false
+// positive here only costs a legitimate query its direct-run convenience
+// (the raw query is still shown, just not wired to a button); a false
+// negative would offer a one-click path to run a write.
+const UPDATE_KEYWORDS_RE = /\b(insert|delete|load|clear|create|drop|copy|move|add)\b/i
+function isReadOnlySparql(code = ''): boolean {
+  return !UPDATE_KEYWORDS_RE.test(code)
+}
+
 // Minimal Markdown -> HTML renderer for LLM replies: headers, bold/italic,
 // inline code, fenced code blocks (tagged sparql or otherwise), and
 // ordered/unordered lists. Deliberately small and dependency-free rather
@@ -155,11 +168,15 @@ function renderMarkdown(text = ''): string {
     const cls = lang ? ` class="lang-${escapeHtml(lang)}"` : ''
     let block = `<pre class="chat-code-block"><code${cls}>${escapeHtml(trimmedCode)}</code></pre>`
     if (lang.toLowerCase() === 'sparql' || looksLikeSparqlCode(trimmedCode)) {
-      // encodeURIComponent only ever produces characters that are safe
-      // unquoted or double-quoted in an HTML attribute (no literal ", <,
-      // >, or &), so this needs no separate HTML-escaping of the query.
-      const encoded = encodeURIComponent(trimmedCode)
-      block += `<div class="bubble_actions"><button type="button" class="yasrbtn" data-sparql-action="open" data-sparql="${encoded}">Open in SPARQL Editor</button><button type="button" class="yasrbtn" data-sparql-action="download" data-sparql="${encoded}">Download</button></div>`
+      if (isReadOnlySparql(trimmedCode)) {
+        // encodeURIComponent only ever produces characters that are safe
+        // unquoted or double-quoted in an HTML attribute (no literal ", <,
+        // >, or &), so this needs no separate HTML-escaping of the query.
+        const encoded = encodeURIComponent(trimmedCode)
+        block += `<div class="bubble_actions"><button type="button" class="yasrbtn" data-sparql-action="open" data-sparql="${encoded}">Open in SPARQL Editor</button><button type="button" class="yasrbtn" data-sparql-action="download" data-sparql="${encoded}">Download</button></div>`
+      } else {
+        block += `<p class="sparql-blocked-warning">⚠ This query contains a write/update keyword and was not made available for direct execution. Review it carefully before running it anywhere.</p>`
+      }
     }
     codeBlocks.push(block)
     return `\n@@CODEBLOCK${codeBlocks.length - 1}@@\n`
@@ -213,6 +230,14 @@ function renderMarkdown(text = ''): string {
 function openInSparqlEditor(text = '') {
   try {
     const cleaned = extractSparql(text)
+    // Defense in depth: renderMarkdown already withholds this button for a
+    // non-read-only block, but this function is the one actual gate before
+    // a query reaches the Editor, so it checks again rather than trusting
+    // only the caller.
+    if (!isReadOnlySparql(cleaned)) {
+      console.warn('Blocked: query contains a write/update keyword.')
+      return
+    }
     localStorage.setItem('sparql-query-from-chat', cleaned)
     // Build a fully-qualified URL rather than handing window.open a bare
     // relative path: relative paths are supposed to resolve against the
@@ -292,7 +317,7 @@ function handleKeydown(event: KeyboardEvent) {
           <div v-for="(m, i) in store.messages" :key="i" class="chat_msg" :data-role="m.role">
             <div class="bubble" :class="m.role">
               <div class="bubble_text" v-html="renderMarkdown(m.text)" @click="handleBubbleClick"></div>
-              <div v-if="m.role === 'assistant' && looksLikeSparql(m.text) && !hasFencedSparqlBlock(m.text)" class="bubble_actions">
+              <div v-if="m.role === 'assistant' && looksLikeSparql(m.text) && !hasFencedSparqlBlock(m.text) && isReadOnlySparql(m.text)" class="bubble_actions">
                 <button class="yasrbtn" type="button" @click="openInSparqlEditor(m.text)">Open in SPARQL Editor</button>
                 <button class="yasrbtn" type="button" @click="downloadSparql(m.text)">Download</button>
               </div>
@@ -624,6 +649,16 @@ h1 {
   padding: 0;
   font-size: 13px;
   line-height: 1.6;
+}
+
+.bubble_text :deep(.sparql-blocked-warning) {
+  margin: 6px 0 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(217, 119, 6, 0.12);
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  color: #92400e;
+  font-size: 13px;
 }
 
 .bubble.user .bubble_text :deep(code) {
