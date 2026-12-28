@@ -4,10 +4,11 @@ SimpleTestCase: this project has no DATABASES configured (see
 config/settings.py), so django.test.TestCase fails at setup."""
 from django.test import SimpleTestCase
 
-from core.sparql_client import is_read_only_query
+from core.sparql_client import _taxon_graph_filter, is_read_only_query
 from core.sparql_safety import (
     SparqlInputError,
     escape_literal,
+    parse_taxon_ids,
     token_as_regex,
     validate_iri,
     validate_token,
@@ -80,6 +81,39 @@ class EscapeLiteralTests(SimpleTestCase):
         payload = '" . } } INSERT DATA { <a> <b> <c> } #'
         escaped = escape_literal(payload)
         self.assertNotIn('"', escaped.replace('\\"', ""))
+
+
+class ParseTaxonIdsTests(SimpleTestCase):
+    def test_parses_comma_separated_ids(self):
+        self.assertEqual(parse_taxon_ids("3702,4577"), ["3702", "4577"])
+
+    def test_empty_or_none_yields_no_scope(self):
+        self.assertEqual(parse_taxon_ids(None), [])
+        self.assertEqual(parse_taxon_ids(""), [])
+
+    def test_drops_blank_entries_from_stray_commas_or_spaces(self):
+        self.assertEqual(parse_taxon_ids(" 3702 , ,4577,"), ["3702", "4577"])
+
+    def test_rejects_injection_attempts(self):
+        for value in ["3702>; INSERT DATA { <a> <b> <c> } ;<", "3702\nDROP GRAPH <g>"]:
+            with self.assertRaises(SparqlInputError):
+                parse_taxon_ids(value)
+
+
+class TaxonGraphFilterTests(SimpleTestCase):
+    def test_no_scope_yields_no_filter(self):
+        self.assertEqual(_taxon_graph_filter(None), "")
+        self.assertEqual(_taxon_graph_filter([]), "")
+
+    def test_builds_filter_over_species_graphs(self):
+        clause = _taxon_graph_filter(["3702", "4577"])
+        self.assertIn("FILTER(?g IN (", clause)
+        self.assertIn("<http://purl.agrold.org/graph/species/3702>", clause)
+        self.assertIn("<http://purl.agrold.org/graph/species/4577>", clause)
+
+    def test_rejects_injection_even_if_the_caller_forgot_to_validate(self):
+        with self.assertRaises(SparqlInputError):
+            _taxon_graph_filter(["3702> ; INSERT DATA { <a> <b> <c> } ;<"])
 
 
 class IsReadOnlyQueryTests(SimpleTestCase):

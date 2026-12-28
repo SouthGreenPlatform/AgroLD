@@ -15,8 +15,10 @@ METABOLIC_PATHWAY = "http://purl.agrold.org/vocabulary/Metabolic_Pathway"
 TYPE_URIS = [METABOLIC_PATHWAY, PATHWAY_IDENTIFIER, PATHWAY_TYPE1]
 
 
-def get_pathways_by_keyword(keyword: str, page: int, page_size: int) -> list[dict]:
-    return keyword_search(keyword, TYPE_URIS, page, page_size)
+def get_pathways_by_keyword(
+    keyword: str, page: int, page_size: int, taxon_ids: list[str] | None = None
+) -> list[dict]:
+    return keyword_search(keyword, TYPE_URIS, page, page_size, taxon_ids)
 
 
 def get_pathways_in_which_participates_gene(gene_id: str, page: int, page_size: int) -> list[dict]:

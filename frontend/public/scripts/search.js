@@ -41,9 +41,18 @@ async function search(entityType, keyword, page) {
     }
     displayHoldMessage("#as-result");
     try {
-        var rows = await fetchApiJSON(
-            endpoint + "?keyword=" + encodeURIComponent(keyword) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page
-        );
+        var url = endpoint + "?keyword=" + encodeURIComponent(keyword) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page;
+        // Home.vue's species/group selector, read through the bridge
+        // AdvancedSearch.vue exposes (window.getSpeciesTaxonScope) --
+        // see CLAUDE.md point 15 on why this isn't a direct store import.
+        // Ontology terms aren't species-specific, so never scoped.
+        if (entityType !== "ontology" && typeof window.getSpeciesTaxonScope === "function") {
+            var taxonIds = window.getSpeciesTaxonScope();
+            if (taxonIds && taxonIds.length) {
+                url += "&taxonIds=" + encodeURIComponent(taxonIds.join(","));
+            }
+        }
+        var rows = await fetchApiJSON(url);
         removeHoldMessage("as-result");
         drawResultTable(rows, entityType, keyword, page);
     } catch (err) {

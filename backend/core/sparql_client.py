@@ -16,7 +16,7 @@ from django.conf import settings
 from SPARQLWrapper import JSON as SPARQL_JSON
 from SPARQLWrapper import SPARQLWrapper
 
-from core.sparql_safety import SparqlInputError, escape_literal
+from core.sparql_safety import SparqlInputError, escape_literal, validate_token
 
 
 class SparqlQueryError(Exception):
@@ -196,12 +196,35 @@ def resolve_species_names(graph_iris: Iterable[str]) -> dict[str, str]:
     return {f"http://purl.agrold.org/graph/species/{row['id']}": row["label"] for row in rows}
 
 
-def keyword_search(keyword: str, type_uris: Iterable[str], page: int, page_size: int) -> list[dict]:
+def _taxon_graph_filter(taxon_ids: Iterable[str] | None) -> str:
+    """FILTER clause restricting keyword_search's ?g binding to the named
+    graphs of the given NCBI taxon ids (the frontend's species/group
+    selector), or "" when no scope is set (no filter, searches every
+    graph as before). Re-validates each id with validate_token even
+    though callers already do (core.sparql_safety.parse_taxon_ids): this
+    is the actual interpolation point, so it must not trust its caller.
+    """
+    ids = [validate_token(t, field="taxonId") for t in (taxon_ids or [])]
+    if not ids:
+        return ""
+    graphs = ", ".join(f"<http://purl.agrold.org/graph/species/{i}>" for i in ids)
+    return f"    FILTER(?g IN ({graphs}))\n"
+
+
+def keyword_search(
+    keyword: str,
+    type_uris: Iterable[str],
+    page: int,
+    page_size: int,
+    taxon_ids: Iterable[str] | None = None,
+) -> list[dict]:
     """Full-text keyword search across entities restricted to the given rdf:types.
 
     Mirrors Utils.getEntitiesByKeyWord: uses Virtuoso's free-text index
     (bif:contains) with a boolean AND over whitespace-separated tokens,
-    ranked by Virtuoso's IRI rank.
+    ranked by Virtuoso's IRI rank. `taxon_ids`, when given, restricts
+    results to those species' named graphs (AgroLD's species/group scope
+    selector) -- see _taxon_graph_filter.
     """
     tokens = [escape_literal(t.upper()) for t in keyword.split()]
     keywords_query = "'(\"" + '" AND "'.join(tokens) + "\")'"
@@ -225,6 +248,7 @@ def keyword_search(keyword: str, type_uris: Iterable[str], page: int, page_size:
         "      }\n"
         "     }\n"
         f"{types_union('?s1', type_uris)}"
+        f"{_taxon_graph_filter(taxon_ids)}"
         "	BIND(REPLACE(str(?s1), '^.*(#|/)', \"\") AS ?Id)\n"
         "  }\n"
         " order by desc (?sc * 3e-1 + sql:rnk_scale (<LONG::IRI_RANK> (?s1)))  "

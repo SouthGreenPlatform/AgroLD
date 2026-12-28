@@ -46,8 +46,10 @@ def get_genes(page: int, page_size: int) -> list[dict]:
     return execute_select(query)
 
 
-def get_genes_by_keyword(keyword: str, page: int, page_size: int) -> list[dict]:
-    return keyword_search(keyword, TYPE_URIS, page, page_size)
+def get_genes_by_keyword(
+    keyword: str, page: int, page_size: int, taxon_ids: list[str] | None = None
+) -> list[dict]:
+    return keyword_search(keyword, TYPE_URIS, page, page_size, taxon_ids)
 
 
 def get_genes_by_pathway_id(pathway_id: str, page: int, page_size: int) -> list[dict]:

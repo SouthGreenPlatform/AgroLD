@@ -5,12 +5,22 @@ import AdvancedSearchForm from '@/components/advanced-search/AdvancedSearchForm.
 import AdvancedSearchModal from '@/components/advanced-search/AdvancedSearchModal.vue';
 import { WEB_APP_URL, FACETED_URL, SPAR_QL_ENDPOINT_URL } from '../assets/scripts/config';
 import ArianThread from '@/components/shared/ArianThread.vue';
+import { useSpeciesStore } from '@/stores/species';
 
 declare global {
   interface Window {
     __chatMO?: MutationObserver;
+    getSpeciesTaxonScope?: () => string[];
   }
 }
+
+// search.js (a legacy global script, not a Vue component -- see
+// CLAUDE.md point 15) reads the species/group selector's scope through
+// this getter instead of importing the store itself, the same bridge
+// pattern AdvancedSearchModal.vue already uses for window.ModalContext.
+const speciesStore = useSpeciesStore();
+speciesStore.load();
+window.getSpeciesTaxonScope = () => speciesStore.selectedTaxonIds;
 
 
 const variables = `

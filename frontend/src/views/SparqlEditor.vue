@@ -4,6 +4,15 @@ import { useRouter, useRoute } from 'vue-router';
 import { API_BASE_URL, SPAR_QL_ENDPOINT_URL } from '../assets/scripts/config';
 import { prefixes, queryPatterns } from '@/assets/scripts/querypatterns';
 import ArianThread from '@/components/shared/ArianThread.vue';
+import { useSpeciesStore } from '@/stores/species';
+
+const SPECIES_PARAM_LABEL = 'Species (NCBI taxon id)';
+const speciesStore = useSpeciesStore();
+// Loaded synchronously here, not in onMounted: the route-pattern watcher
+// below runs immediately at setup time, before onMounted, and needs the
+// saved scope already in place to prefill a pattern reached by a direct
+// link (e.g. ?patternId=2) rather than via a Home.vue visit first.
+speciesStore.load();
 
 // Harmless against a normal backend; required when API_BASE_URL points at
 // an ngrok tunnel (free tier), which otherwise serves an HTML interstitial
@@ -111,6 +120,17 @@ function selectPattern(index: number) {
   const pattern = patterns[index];
   query.value = prefixes + pattern.query;
   parameterValues.value = [...pattern.params];
+  // Pre-fill any "Species (NCBI taxon id)" parameter from the Home page's
+  // species/group selector instead of the pattern's hard-coded example
+  // value -- for a group, there's no single taxon to put in a one-species
+  // parameter slot, so this picks the group's first member (documented
+  // limitation, not a full multi-species rewrite of these patterns).
+  const taxonId = speciesStore.selectedTaxonIds[0];
+  if (taxonId) {
+    pattern.paramLabels?.forEach((label, i) => {
+      if (label === SPECIES_PARAM_LABEL) parameterValues.value[i] = taxonId;
+    });
+  }
   // Reported as a bug: a pattern whose query genuinely needs longer than
   // the editor's 20s default (e.g. a full per-graph scan) otherwise
   // truncates with no indication why, unless the user happens to raise
