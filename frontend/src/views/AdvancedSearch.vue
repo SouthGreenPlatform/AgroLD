@@ -6,6 +6,7 @@ import AdvancedSearchModal from '@/components/advanced-search/AdvancedSearchModa
 import { WEB_APP_URL, FACETED_URL, SPAR_QL_ENDPOINT_URL } from '../assets/scripts/config';
 import ArianThread from '@/components/shared/ArianThread.vue';
 import { useSpeciesStore } from '@/stores/species';
+import { renderConceptGraph } from '@/assets/scripts/conceptGraph';
 
 declare global {
   interface Window {
@@ -21,6 +22,12 @@ declare global {
 const speciesStore = useSpeciesStore();
 speciesStore.load();
 window.getSpeciesTaxonScope = () => speciesStore.selectedTaxonIds;
+
+// knetmaps_adaptator.js (a legacy global script) calls this instead of
+// KNETMAPS.KnetMaps().draw() to render the "View as graph" tab -- see the
+// addPlugin() chain below for why the old KnetMaps.js/jQuery renderer is
+// gone entirely rather than patched again.
+window.renderConceptGraph = renderConceptGraph;
 
 
 const variables = `
@@ -44,34 +51,19 @@ const variables = `
   YASR.plugins.table.defaults.datatable["pageLength"] = DEFAULT_PAGE_SIZE;
   YASR.plugins.table.defaults.datatable["lengthMenu"] = [[size1, size2, DEFAULT_PAGE_SIZE, -1], [size1, size2, DEFAULT_PAGE_SIZE, "All"]];
   YASR.plugins.table.defaults.fetchTitlesFromPreflabel = false;
-  // knetmaps-lib.min.js bundles its own private jQuery (+ jQuery UI +
-  // a cytoscape jQuery plugin) and, as a classic (non-module) script,
-  // installs it as the new window.jQuery/$ -- clobbering Bootstrap's
-  // data-API dropdown/modal click delegates, which were wired (in
-  // index.html) against whatever jQuery was global at that time. Every
-  // "Filter by" dropdown click stopped opening the menu once this
-  // loaded (and running Bootstrap's script a second time afterwards,
-  // tried in an earlier version of this fix, made it worse: two
-  // separate Bootstrap copies each bound their own document click
-  // listener, so one click toggled the dropdown open and the other
-  // immediately toggled it closed again).
-  //
-  // knetmaps ships a -nojquery build for exactly this case: it expects
-  // (and reuses) the jQuery already on the page instead of bringing
-  // its own, which fixes the dropdown and the modal. The tradeoff:
-  // knetmaps.js (below) needs $.fn.cytoscape, which only the bundled
-  // jQuery provides -- with -nojquery, opening a result's "View as
-  // graph" tab throws "$(...).cytoscape is not a function" and never
-  // renders. Swapping window.jQuery back and forth with noConflict()
-  // around just the graph draw isn't done here (that call happens deep
-  // in knetmaps.js's own async cytoscape layout callbacks, not at one
-  // clean call site in our own code) -- so for now this keeps the
-  // dropdown and the modal working, at the cost of the graph tab
-  // specifically. See CLAUDE.md dette technique.
-  await addPlugin("/knetmaps/dist/js/knetmaps-lib-nojquery.min.js");
+  // knetmaps-lib.min.js and knetmaps.js are gone (CLAUDE.md points 13/15:
+  // the former bundled its own private jQuery and clobbered Bootstrap's
+  // dropdown/modal delegates; the -nojquery build that fixed that in turn
+  // broke the graph tab, which needed knetmaps.js's own $.fn.cytoscape).
+  // knetmaps_adaptator.js's node/edge JSON now goes straight to
+  // window.renderConceptGraph (cytoscape, imported as an ESM npm
+  // dependency above) instead of KNETMAPS.KnetMaps().draw() -- nothing
+  // else in this bridge used the KNETMAPS namespace or its jQuery
+  // plugins (qtip/cxtmenu/the cytoscape plugin), so both loads, and the
+  // jQuery conflict they caused, are simply removed rather than patched
+  // again.
   await addPlugin("/scripts/lib.js", variables);
   await addPlugin("/scripts/search.js");
-  await addPlugin("/knetmaps/dist/js/knetmaps.js");
   await addPlugin("/scripts/knetmaps_adaptator.js");
   await addPlugin("/scripts/jquery.dataTables.min.js");
   await addPlugin("/scripts/advanced-search/gene.js");
@@ -130,29 +122,40 @@ const variables = `
 </style>
 
 <!--
-  Not scoped on purpose: Vue's scoped-style transform rewrites every
-  selector it finds -- including ones pulled in via @import -- by
-  appending a data-v-* attribute selector, e.g. "#cy" becomes
-  "#cy[data-v-xxxx]" (confirmed live: document.styleSheets showed exactly
-  that selector). The "View as graph" tab's whole subtree (#graphViewResult
-  and everything knetmaps.js injects under it: #cy, #knetLegend,
-  #statsLegend, the toolbar, ...) is built via raw jQuery .html(), not
-  rendered by this component's own template, so none of it ever carries
-  that attribute -- every knetmaps.css rule silently failed to match it.
-  In particular #cy's own `height: 80%` never applied, so cytoscape built
-  the graph correctly (real nodes/edges) but rendered it in a 0px-tall
-  container -- invisible despite correct data. Keeping knetmaps.css
-  unscoped, plus an explicit height on #graphViewResult for its `80%` to
-  resolve against, fixes both at once.
+  Not scoped on purpose: Vue's scoped-style transform appends a
+  data-v-* attribute selector to every rule it finds, but
+  #graphViewResult and everything conceptGraph.ts puts inside it
+  (.concept-graph-canvas, the cytoscape-generated canvas, .concept-graph-info)
+  are built by raw DOM calls, not this component's own template, so none
+  of them ever carry that attribute -- a scoped rule here would silently
+  fail to match. #graphViewResult's own explicit height matters for the
+  same reason the old knetmaps container needed one: cytoscape sizes its
+  canvas to its container's actual pixel height, not an intrinsic one.
 -->
 <style>
-@import '@/assets/knetmaps/dist/css/knetmaps.css';
-
 #graphViewResult {
   width: inherit;
   height: 800px;
   position: relative;
   top: 0px;
   left: 0px;
+}
+
+.concept-graph-canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.concept-graph-info {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  max-width: 320px;
+  padding: 6px 10px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  font-size: 0.85rem;
+  pointer-events: none;
 }
 </style>

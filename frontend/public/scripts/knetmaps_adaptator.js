@@ -699,14 +699,10 @@ function KnetmapsAdaptator(excludeRelations) {
     };
 
     this.updateNetwork = function (divTarget) {
-        graphJSON = JSON.parse(JSON.stringify(this._graphJSON)); // since KnetMaps.js understand only the JSON format, it necessary to convert the objet into JSON
-        allGraphData = {"ondexmetadata": JSON.parse(JSON.stringify(this._allGraphData))};
-        console.log("allGraphData: " + JSON.stringify(allGraphData));
-        console.log("graphJSON: " + JSON.stringify(graphJSON));
-
-        KNETMAPS.KnetMaps().draw(divTarget);
-        //document.getElementById("changeLabelFont").options[0].selected = true;
-        //document.getElementById("changeLabelVisibility").options[3].selected = true;
+        // window.renderConceptGraph (cytoscape, ESM) is exposed by
+        // AdvancedSearch.vue -- see CLAUDE.md points 13/15 for why this
+        // replaces KNETMAPS.KnetMaps().draw(divTarget).
+        window.renderConceptGraph(divTarget, this._graphJSON.nodes.concat(this._graphJSON.edges));
     };
 }
 

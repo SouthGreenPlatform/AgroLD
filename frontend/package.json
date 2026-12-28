@@ -16,12 +16,14 @@
   },
   "dependencies": {
     "@vueuse/core": "^13.0.0",
+    "cytoscape": "^3.35.1",
     "pinia": "^3.0.4",
     "vue": "^3.5.13",
     "vue-router": "^4.5.0"
   },
   "devDependencies": {
     "@tsconfig/node22": "^22.0.1",
+    "@types/cytoscape": "^3.31.0",
     "@types/node": "^22.13.14",
     "@vitejs/plugin-vue": "^5.2.3",
     "@vue/eslint-config-prettier": "^10.2.0",
