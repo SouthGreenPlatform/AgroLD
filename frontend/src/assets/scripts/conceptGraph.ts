@@ -7,7 +7,7 @@ import cytoscape, { type Core, type ElementDefinition, type Stylesheet } from 'c
 // produces is cytoscape-native ({group, data}), only the per-concept-type
 // styling needed porting from its _conceptStyles -> cytoscape's own
 // data(...)-mapped style syntax, ported 1:1 below.
-const STYLESHEET: Stylesheet[] = [
+const CONCEPT_STYLESHEET: Stylesheet[] = [
   {
     selector: 'node',
     style: {
@@ -46,7 +46,57 @@ const STYLESHEET: Stylesheet[] = [
   }
 ];
 
-let currentInstance: Core | null = null;
+// Generic triple-graph styling for the SparqlEditor "Graph" tab: plain
+// SPARQL results carry no AgroLD concept-type styling (conceptShape/
+// conceptColor/...), so URIs and literals are told apart with a simple
+// shape/color distinction instead.
+const TRIPLE_STYLESHEET: Stylesheet[] = [
+  {
+    selector: 'node',
+    style: {
+      label: 'data(label)',
+      'text-wrap': 'wrap',
+      'text-max-width': '80px',
+      'font-size': 8,
+      'text-valign': 'bottom',
+      'text-margin-y': 4,
+      shape: 'ellipse',
+      width: 18,
+      height: 18,
+      'background-color': '#6c8ebf',
+      'border-color': '#333',
+      'border-width': 1
+    }
+  },
+  {
+    selector: 'node[?isLiteral]',
+    style: {
+      shape: 'rectangle',
+      'background-color': '#d4a017'
+    }
+  },
+  {
+    selector: 'edge',
+    style: {
+      label: 'data(label)',
+      'font-size': 7,
+      'curve-style': 'bezier',
+      width: 1,
+      'line-color': '#999',
+      'target-arrow-shape': 'triangle',
+      'target-arrow-color': '#999'
+    }
+  },
+  {
+    selector: ':selected',
+    style: {
+      'border-width': 4,
+      'border-color': '#CCCC33'
+    }
+  }
+];
+
+const instances = new Map<string, Core>();
 
 function showInfoPanel(root: HTMLElement, html: string) {
   let panel = root.querySelector<HTMLDivElement>('.concept-graph-info');
@@ -59,42 +109,69 @@ function showInfoPanel(root: HTMLElement, html: string) {
 }
 
 /**
- * Renders `elements` (the {group, data} array knetmaps_adaptator.js's
- * updateNetwork() already builds) into the element matched by
- * `containerSelector`, replacing any previous graph in it.
+ * Mounts a fresh cytoscape instance in the element matched by
+ * `containerSelector`, replacing any previous graph mounted there by
+ * this module. `elements` is copied into plain {group, data} objects
+ * before use -- cytoscape accepts class instances fine at construction
+ * time, but `cy.add()` on an already-created empty instance silently
+ * adds nothing for them (no error); passing plain objects at
+ * construction time avoids that and avoids holding a live reference
+ * into a caller's own state.
  */
-export function renderConceptGraph(containerSelector: string, elements: ElementDefinition[]): void {
+function mountGraph(containerSelector: string, elements: ElementDefinition[], style: Stylesheet[], onTap: (cy: Core, root: HTMLElement) => void): void {
   const root = document.querySelector<HTMLElement>(containerSelector);
   if (!root) return;
 
-  currentInstance?.destroy();
+  instances.get(containerSelector)?.destroy();
   root.innerHTML = '';
   const canvas = document.createElement('div');
   canvas.className = 'concept-graph-canvas';
   root.appendChild(canvas);
 
-  // knetmaps_adaptator.js's Node/Edge/NodeData/EdgeData are custom
-  // constructor-function instances, not plain objects. Handing them to
-  // cytoscape() as elements works; handing the exact same objects to
-  // cy.add() after an empty cytoscape() does not (0 nodes/edges added,
-  // no error) -- copied here into plain {group, data} objects, which
-  // also avoids holding a live reference into the legacy script's state.
   const plainElements = elements.map((e) => ({ group: (e as any).group, data: { ...(e as any).data } }));
   const cy = cytoscape({
     container: canvas,
     elements: plainElements,
-    style: STYLESHEET,
+    style,
     layout: { name: 'cose', animate: false }
   });
-  currentInstance = cy;
+  instances.set(containerSelector, cy);
+  onTap(cy, root);
+}
 
-  cy.on('tap', 'node', (evt) => {
-    const d = evt.target.data();
-    showInfoPanel(root, `<b>Concept:</b> ${d.displayValue}<br><b>Type:</b> ${d.conceptType}`);
+/**
+ * Renders `elements` (the {group, data} array knetmaps_adaptator.js's
+ * updateNetwork() already builds) into the element matched by
+ * `containerSelector`, replacing any previous graph in it.
+ */
+export function renderConceptGraph(containerSelector: string, elements: ElementDefinition[]): void {
+  mountGraph(containerSelector, elements, CONCEPT_STYLESHEET, (cy, root) => {
+    cy.on('tap', 'node', (evt) => {
+      const d = evt.target.data();
+      showInfoPanel(root, `<b>Concept:</b> ${d.displayValue}<br><b>Type:</b> ${d.conceptType}`);
+    });
+    cy.on('tap', 'edge', (evt) => {
+      const d = evt.target.data();
+      showInfoPanel(root, `<b>Relation:</b> ${d.label}`);
+    });
   });
-  cy.on('tap', 'edge', (evt) => {
-    const d = evt.target.data();
-    showInfoPanel(root, `<b>Relation:</b> ${d.label}`);
+}
+
+/**
+ * Renders a generic s/p/o triple graph (SparqlEditor's "Graph" tab, see
+ * sparqlGraphElements.ts for how `elements` is built from SPARQL-JSON
+ * bindings) into the element matched by `containerSelector`.
+ */
+export function renderTripleGraph(containerSelector: string, elements: ElementDefinition[]): void {
+  mountGraph(containerSelector, elements, TRIPLE_STYLESHEET, (cy, root) => {
+    cy.on('tap', 'node', (evt) => {
+      const d = evt.target.data();
+      showInfoPanel(root, `<b>${d.isLiteral ? 'Literal' : 'Resource'}:</b> ${d.fullValue}`);
+    });
+    cy.on('tap', 'edge', (evt) => {
+      const d = evt.target.data();
+      showInfoPanel(root, `<b>Predicate:</b> ${d.label}`);
+    });
   });
 }
 

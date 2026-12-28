@@ -528,3 +528,32 @@ via `python-dotenv` in `config/settings.py`).
     longer depends on jQuery as of point 13's 2026-12-28 fix, but the
     tab's surrounding checkbox filter and the modal it sits in still
     do).
+16. **✅ Added (2026-12-28) — SparqlEditor "Graph" tab, reusing point
+    13's cytoscape.js integration.** `conceptGraph.ts` now exports a
+    shared `mountGraph()` helper used by both `renderConceptGraph`
+    (Advanced Search, AgroLD concept-type styling) and a new
+    `renderTripleGraph` (SparqlEditor, generic styling: circles for
+    URIs, yellow rectangles for literals). A new pure module
+    `sparqlGraphElements.ts` detects a SPARQL-JSON result shaped as
+    exactly `s`/`p`/`o` (any order — what a plain `SELECT ?s ?p ?o
+    WHERE {...}` or a `CONSTRUCT` both return) and turns its bindings
+    into cytoscape elements, capped at `DEFAULT_MAX_GRAPH_NODES = 500`
+    distinct nodes: a triple whose subject/object would push past the
+    cap is skipped, but later triples referencing already-included
+    nodes are still added, to maximize shown edges rather than just
+    slicing the first N rows. Confirmed via a live `curl` against
+    `/api/sparql/` that a `CONSTRUCT` returns through Virtuoso in the
+    exact same `{head:{vars},results:{bindings}}` shape as a `SELECT`
+    — no backend change needed. The tab follows `SparqlEditor.vue`'s
+    existing `.pane`/`.pane.active` CSS-only tab-visibility pattern
+    (see `src/assets/main.css:545-550`); the new render call is
+    deferred behind `nextTick()`, triggered only once `activeTab`
+    actually becomes `'graph'`, to avoid mounting cytoscape into a
+    `display:none` (0×0) container — the same trap already documented
+    for `#cy` in point 13. Verified with real clicks on
+    `/sparql-editor`: a plain `SELECT ?s ?p ?o WHERE {?s ?p ?o} LIMIT
+    10` renders a real graph with tap-to-info-panel on nodes/edges; a
+    `LIMIT 3000` query correctly shows "Showing 524 of 3000 triples
+    (graph capped at 500 nodes for readability)"; a query forcing
+    literal objects (`FILTER(isLiteral(?o))`) renders them as distinct
+    yellow rectangles with their own tap-to-info panel.
