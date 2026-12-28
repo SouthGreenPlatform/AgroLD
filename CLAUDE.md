@@ -421,13 +421,45 @@ via `python-dotenv` in `config/settings.py`).
       controlled entry point in application code. The modal's other
       tabs (Proteins, Pathways, Publications, Terms associated,
       Expression, See also) are unaffected.
-      **Lead to evaluate (tracked, not started yet): KnetMaps has been
-      picked up and updated by KnetMinerLegacy —
-      https://github.com/KnetMinerLegacy/knetmaps.js. Worth trying a
-      newer version to see whether it removes the jQuery/cytoscape
-      conflict above (or at least exposes a cleaner integration point
-      than the `-nojquery` variant), before reaching for a more
-      invasive workaround on the AgroLD side.**
+      **✅ Fixed (2026-12-28), differently than the lead below
+      suggested** — KnetMinerLegacy's fork
+      (https://github.com/KnetMinerLegacy/knetmaps.js, checked before
+      starting) is still jQuery/cytoscape-globals based with no ESM
+      build and no visible fix for the bundled-jQuery conflict, so it
+      was ruled out rather than adopted. The actual fix: knetmaps_adaptator.js's
+      `Node`/`Edge`/`NodeData`/`EdgeData` builders already produce
+      cytoscape.js-native element JSON (`{group, data}`), so
+      `updateNetwork()` now calls `cytoscape(...)` (npm, ESM) directly
+      instead of handing that JSON to `KNETMAPS.KnetMaps().draw()`.
+      `knetmaps-lib(-nojquery).min.js` and `knetmaps.js` are no longer
+      loaded at all (nothing else in the bridge used the `KNETMAPS`
+      namespace or its jQuery plugins, confirmed by grep), which removes
+      the jQuery conflict at its root — the `-nojquery` tradeoff above
+      no longer applies. New shared renderer:
+      `src/assets/scripts/conceptGraph.ts`, exposed to the legacy script
+      as `window.renderConceptGraph` (same bridge pattern as
+      `window.ModalContext`/`SearchContext`). Concept-type styling
+      (`_conceptStyles`) ported 1:1 to cytoscape's `data(...)`-mapped
+      style syntax. One non-obvious pitfall hit while wiring this up:
+      calling `cy.add(elements)` on a `cytoscape()` instance created
+      with no `elements` option silently added 0 nodes/0 edges for the
+      real (138-node, 137-edge) data, no error — passing the same
+      elements (copied into plain `{group, data}` objects, not the
+      legacy script's own `Node`/`Edge` instances) directly in the
+      `cytoscape({elements: ...})` constructor call worked. Root cause
+      not fully isolated; the fix applies both changes together.
+      Scope deliberately limited to the graph render itself: the
+      toolbar, legend and stats KnetMaps.js used to draw around the
+      graph are not reimplemented (not used elsewhere in the app), and
+      the rest of the modal (form, result table, other 6 tabs) is
+      unchanged. Verified with real clicks on `/advanced-search`: a
+      gene's "View as graph" tab renders actual nodes/edges with
+      correct per-concept-type colors/shapes (e.g. light-blue triangles
+      for Gene, red ellipses for Protein), the relation-filter
+      checkboxes (`renderGraphRelationFilter`, prepended into the same
+      div) correctly re-render the graph live when toggled, and tapping
+      a node shows its concept type/value in an info panel — no
+      `$(...).cytoscape is not a function` error.
     **Lesson learned**: a fix verified only by reading code or via a JS
     bypass (calling a function directly rather than simulating a real
     user click) can mask a real regression — point 12 above had
@@ -464,8 +496,11 @@ via `python-dotenv` in `config/settings.py`).
 15. **Tracked (2026-12-18, not started) — Advanced Search is legacy
     JSP/jQuery code wearing a Vue wrapper, not a native Vue component.**
     `AdvancedSearch.vue` dynamically loads a chain of legacy global-scope
-    scripts (`lib.js`, `search.js`, `knetmaps-lib(-nojquery).min.js`,
-    `knetmaps.js`, `knetmaps_adaptator.js`, `jquery.dataTables.min.js`)
+    scripts (`lib.js`, `search.js`, `knetmaps_adaptator.js`,
+    `jquery.dataTables.min.js` — `knetmaps-lib(-nojquery).min.js` and
+    `knetmaps.js` were dropped on 2026-12-28, see point 13: the graph
+    tab now renders through cytoscape.js/ESM instead, not through this
+    legacy-script bridge)
     via `addPlugin()`, drives the result table and the 7-tab modal
     through direct jQuery/Bootstrap v4 DOM manipulation, and bridges
     state through `window.ModalContext`/`window.SearchContext` globals
@@ -487,6 +522,9 @@ via `python-dotenv` in `config/settings.py`).
     separate, planned effort — scope includes the keyword form, the
     paginated result table, and all 7 modal tabs (Proteins, Pathways,
     Publications, Terms associated, View as graph, Expression, See
-    also), with the knetmaps graph visualization and the SPARQL Editor
-    handoff (point 12, `(in Sparql)`) as the highest-risk parts to
-    reimplement without a feature-parity regression.
+    also), with the SPARQL Editor handoff (point 12, `(in Sparql)`) as
+    the highest-risk remaining part to reimplement without a
+    feature-parity regression (the "View as graph" tab's own render no
+    longer depends on jQuery as of point 13's 2026-12-28 fix, but the
+    tab's surrounding checkbox filter and the modal it sits in still
+    do).
