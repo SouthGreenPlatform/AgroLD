@@ -5,6 +5,8 @@ import { API_BASE_URL, SPAR_QL_ENDPOINT_URL } from '../assets/scripts/config';
 import { prefixes, queryPatterns } from '@/assets/scripts/querypatterns';
 import ArianThread from '@/components/shared/ArianThread.vue';
 import { useSpeciesStore } from '@/stores/species';
+import { renderTripleGraph } from '@/assets/scripts/conceptGraph';
+import { tripleBindingsToElements, isTripleShaped, DEFAULT_MAX_GRAPH_NODES, type SparqlBindingRow } from '@/assets/scripts/sparqlGraphElements';
 
 const SPECIES_PARAM_LABEL = 'Species (NCBI taxon id)';
 const speciesStore = useSpeciesStore();
@@ -275,6 +277,41 @@ function getErrorMessage(error: unknown) {
   if (error instanceof Error) return error.message;
   return String(error);
 }
+
+const GRAPH_CONTAINER_SELECTOR = '#sparql-graph-result';
+const graphStatus = ref('');
+
+// True once a result's variables are exactly s/p/o (any order) -- what a
+// plain `SELECT ?s ?p ?o WHERE {...}` or a CONSTRUCT both return through
+// the existing /api/sparql/ proxy.
+const graphAvailable = computed(() => isTripleShaped((lastJSON.value as { head?: { vars?: string[] } } | null)?.head?.vars));
+
+function renderGraphTab() {
+  if (!graphAvailable.value) {
+    graphStatus.value = '';
+    return;
+  }
+  const bindings = ((lastJSON.value as { results?: { bindings?: SparqlBindingRow[] } } | null)?.results?.bindings || []);
+  const result = tripleBindingsToElements(bindings);
+  // The graph tab's pane is `display:none` until it is the active tab
+  // (.pane.active), and cytoscape sizes its canvas to the container's
+  // actual pixel box -- mounting it before that class applies would
+  // build the right graph into a 0x0 box (see CLAUDE.md point 13's
+  // #cy/height lesson). nextTick waits for Vue's DOM patch first.
+  nextTick(() => {
+    renderTripleGraph(GRAPH_CONTAINER_SELECTOR, result.elements);
+    graphStatus.value = result.truncated
+      ? `Showing ${result.shownTriples} of ${result.totalTriples} triples (graph capped at ${DEFAULT_MAX_GRAPH_NODES} nodes for readability).`
+      : `${result.shownTriples} triple${result.shownTriples === 1 ? '' : 's'}.`;
+  });
+}
+
+watch(activeTab, (tab) => {
+  if (tab === 'graph') renderGraphTab();
+});
+watch(lastJSON, () => {
+  if (activeTab.value === 'graph') renderGraphTab();
+});
 
 async function generateSPARQL() {
   const question = nlq.value.trim();
@@ -687,6 +724,8 @@ watch(
               brut</button>
             <button :class="['tab', { active: activeTab === 'table' }]" type="button"
               @click="switchTab('table')">Table</button>
+            <button :class="['tab', { active: activeTab === 'graph' }]" type="button"
+              @click="switchTab('graph')">Graph</button>
             <!-- <button :class="['tab', { active: activeTab === 'summary' }]" type="button" @click="switchTab('summary')">LLM Resume</button> -->
           </div>
           <div id="pane-json" class="pane" :class="{ active: activeTab === 'json' }">
@@ -694,6 +733,17 @@ watch(
           </div>
           <div id="pane-table" class="pane" :class="{ active: activeTab === 'table' }">
             <div class="json-output" v-html="tableOutput"></div>
+          </div>
+          <div id="pane-graph" class="pane" :class="{ active: activeTab === 'graph' }">
+            <p v-if="!graphAvailable" class="graph-hint">
+              Execute a query whose results have exactly the <code>s</code>/<code>p</code>/<code>o</code>
+              variables (e.g. <code>SELECT ?s ?p ?o WHERE {...}</code> or a <code>CONSTRUCT</code>) to see it as a
+              graph.
+            </p>
+            <template v-else>
+              <p class="graph-hint">{{ graphStatus }}</p>
+              <div id="sparql-graph-result"></div>
+            </template>
           </div>
           <div id="pane-summary" class="pane" :class="{ active: activeTab === 'summary' }">
             <div class="toolbar-panel">
@@ -746,5 +796,29 @@ watch(
      under the footer even scrolled to the true end. auto restores a
      height driven by this page's own content. */
   height: auto;
+}
+</style>
+
+<!--
+  Not scoped on purpose: #sparql-graph-result's content (cytoscape's own
+  canvas, via conceptGraph.ts's renderTripleGraph) is built with raw DOM
+  calls, not this component's template, so it never carries the data-v-*
+  attribute a scoped rule would need to match (same reasoning as
+  AdvancedSearch.vue's own unscoped block for its graph tab). The fixed
+  height matters for the same reason: cytoscape sizes its canvas to the
+  container's actual pixel box, not an intrinsic one.
+-->
+<style>
+#sparql-graph-result {
+  width: 100%;
+  height: 600px;
+  position: relative;
+}
+
+.graph-hint {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  padding: 8px 0;
 }
 </style>
