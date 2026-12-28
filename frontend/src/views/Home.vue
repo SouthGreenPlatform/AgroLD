@@ -2,13 +2,42 @@
 
 defineOptions({ name: 'HomeView' });
 
-import { onMounted } from 'vue';
+import { computed, onMounted } from 'vue';
 import { FACETED_URL } from '../assets/scripts/config';
+import { SPECIES } from '../assets/scripts/species';
+import { useSpeciesStore } from '../stores/species';
+
+const speciesStore = useSpeciesStore();
 
 onMounted(() => {
+  speciesStore.load();
   const searchForm = document.getElementById('search');
   if (searchForm) {
     searchForm.setAttribute('action', FACETED_URL);
+  }
+});
+
+// Encodes the store's scope as a single <select> value ("all",
+// "species:<taxonId>", "group:<groupId>") -- a group id can itself
+// contain a colon (e.g. "genus:Oryza"), so this is split on the first
+// colon only, not with String.split(':'), which would drop the rest.
+const scopeValue = computed<string>({
+  get() {
+    const s = speciesStore.scope;
+    if (s.kind === 'species') return `species:${s.taxonId}`;
+    if (s.kind === 'group') return `group:${s.groupId}`;
+    return 'all';
+  },
+  set(value: string) {
+    if (value === 'all') {
+      speciesStore.selectAll();
+      return;
+    }
+    const sep = value.indexOf(':');
+    const kind = value.slice(0, sep);
+    const id = value.slice(sep + 1);
+    if (kind === 'species') speciesStore.selectSpecies(id);
+    else if (kind === 'group') speciesStore.selectGroup(id);
   }
 });
 
@@ -32,6 +61,19 @@ onMounted(() => {
               </div>
               <div id="sform">
                 <center>
+                  <div class="species-scope">
+                    <label for="species-scope-select">Working on:</label>
+                    <select id="species-scope-select" v-model="scopeValue">
+                      <option value="all">All species</option>
+                      <optgroup label="Groups">
+                        <option v-for="g in speciesStore.groups" :key="g.id" :value="`group:${g.id}`">{{ g.label }}</option>
+                      </optgroup>
+                      <optgroup label="Species">
+                        <option v-for="s in SPECIES" :key="s.taxonId" :value="`species:${s.taxonId}`">{{ s.name }}</option>
+                      </optgroup>
+                    </select>
+                    <p class="species-scope-hint">Remembered in Advanced Search and the SPARQL Editor.</p>
+                  </div>
                   <form id="search" method="post" target="_blank">
                     <div class="col-lg-6">
                       <div class="input-group">
@@ -130,6 +172,22 @@ onMounted(() => {
 
 h1 {
   color: white;
+}
+
+.species-scope {
+  color: white;
+  margin-bottom: 1rem;
+}
+
+.species-scope select {
+  margin-left: 0.5rem;
+  max-width: 18rem;
+}
+
+.species-scope-hint {
+  margin: 0.25rem 0 0;
+  font-size: 0.8rem;
+  opacity: 0.85;
 }
 
 html,
