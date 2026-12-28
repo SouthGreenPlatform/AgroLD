@@ -59,8 +59,10 @@ def get_qtls(page: int, page_size: int) -> list[dict]:
     return rows
 
 
-def get_qtls_by_keyword(keyword: str, page: int, page_size: int) -> list[dict]:
-    return keyword_search(keyword, TYPE_URIS, page, page_size)
+def get_qtls_by_keyword(
+    keyword: str, page: int, page_size: int, taxon_ids: list[str] | None = None
+) -> list[dict]:
+    return keyword_search(keyword, TYPE_URIS, page, page_size, taxon_ids)
 
 
 def get_qtl_id_associated_with_onto_id(onto_id: str, page: int, page_size: int) -> list[dict]:

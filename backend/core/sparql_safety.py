@@ -83,3 +83,19 @@ def escape_literal(value: str) -> str:
     """
     value = value.replace("\\", "\\\\").replace('"', '\\"').replace("'", "\\'")
     return re.sub(r"[\x00-\x1f]", "", value)
+
+
+def parse_taxon_ids(raw: str | None) -> list[str]:
+    """Parse an optional comma-separated "taxonIds" query param (the
+    species/group scope from the frontend's species selector) into a
+    validated list of NCBI taxon ids.
+
+    Each id goes through validate_token, since core.sparql_client.
+    keyword_search embeds it unquoted in a species graph IRI
+    (<http://purl.agrold.org/graph/species/{taxon_id}>) -- a blank or
+    whitespace-only entry is dropped rather than rejected, so a trailing
+    comma or stray space doesn't 400 the whole request.
+    """
+    if not raw:
+        return []
+    return [validate_token(t.strip(), field="taxonId") for t in raw.split(",") if t.strip()]
