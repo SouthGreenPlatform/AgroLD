@@ -221,10 +221,40 @@ via `python-dotenv` in `config/settings.py`).
    construct could in theory slip through) — it does not replace a
    write restriction on the Virtuoso side itself, which still needs to
    be checked.
-3. **`POST /api/llm/` with no auth or throttling**, detailed in
-   *Architecture & data flow* — unlimited consumption of `LLM_API_KEY`
-   and possible injection of a `system` role on the OpenAI side via
-   `history`. **Not yet fixed.**
+3. **✅ Fixed — `POST /api/llm/` had no auth, throttling, or
+   `history[].role` validation**, detailed in *Architecture & data
+   flow*.
+   - **2026-12-21**: `history[].role` injection fixed —
+     `llm/services.py:_sanitize_history()` coerces any role other than
+     `"user"`/`"assistant"` (in particular a client-supplied `"system"`)
+     down to `"user"` before the history reaches either provider, so a
+     caller can no longer inject an extra system-role message into the
+     conversation sent upstream.
+   - **2026-12-29**: unlimited `LLM_API_KEY` consumption fixed —
+     `llm/views.py:LlmRateThrottle` (a scoped `AnonRateThrottle`, rate
+     configured via `LLM_RATE_LIMIT`/`DEFAULT_THROTTLE_RATES["llm"]`,
+     default `20/hour`) throttles `POST /api/llm/` per IP; no
+     `DEFAULT_THROTTLE_CLASSES` was added globally, since every other
+     endpoint is deliberately open public read-only data. Verified live:
+     with `LLM_RATE_LIMIT=2/hour`, a 3rd request from the same IP within
+     the window gets a `429` (`"Request was throttled. Expected
+     available in N seconds."`), independent of `LLM_PROVIDER`/whether
+     the request would otherwise have succeeded. Covered by
+     `llm/tests.py` (`SimpleTestCase`, `generate_reply` mocked so the
+     tests never make a real call to whatever provider
+     `LLM_PROVIDER`/`LLM_API_KEY` point at). **Known limitation**: the
+     throttle's cache backend is Django's default (in-process
+     `LocMemCache`, no `CACHES` setting configured) — fine for the
+     single-process dev server, but under `gunicorn --workers 3` (see
+     *Key commands*) each worker holds its own independent counter, so
+     the effective ceiling in prod is up to ~3× the configured rate
+     rather than a single global count; a shared cache (e.g. Redis)
+     would be needed for an exact cross-worker limit, not currently set
+     up.
+   - Authentication on this endpoint is still out of scope, matching
+     the rest of this public API's "no auth anywhere" design (see
+     *Architecture & data flow*); throttling bounds the cost of that
+     for this specific endpoint rather than changing the model.
 4. **✅ Fixed (2026-12-17) — Unbounded request sizes.**
    - `core/pagination.py:get_pagination` now clamps `page_size` between
      `MIN_PAGE_SIZE=1` and `MAX_PAGE_SIZE=500` (before: `pageSize=0` or
@@ -557,3 +587,20 @@ via `python-dotenv` in `config/settings.py`).
     (graph capped at 500 nodes for readability)"; a query forcing
     literal objects (`FILTER(isLiteral(?o))`) renders them as distinct
     yellow rectangles with their own tap-to-info panel.
+17. **Tracked (2026-12-29, not started) — no monitoring of visitor
+    traffic, API usage, or LLM consumption.** There is currently no way
+    to answer "who is using the app, how much, and at what cost":
+    - No visit/pageview analytics on the frontend (no analytics script,
+      no server-side access-log aggregation visible in the repo).
+    - No per-endpoint usage metrics on the backend (request counts,
+      latency, error rates) beyond whatever gunicorn/nginx access logs
+      capture at the infra level, outside this repo's scope.
+    - No tracking of `POST /api/llm/` consumption specifically (calls
+      per IP/day, tokens or cost spent against `LLM_API_KEY`) beyond
+      the per-IP rate ceiling added in point 3 (`LlmRateThrottle`),
+      which bounds abuse but reports nothing: there's no dashboard or
+      log of actual usage against that ceiling over time.
+    No design decided yet (self-hosted dashboard vs. a hosted analytics
+    service, what to log for `/api/llm/` specifically, data retention/
+    privacy for an app with no auth and no user accounts). To revisit
+    as its own scoped effort before implementing anything.
