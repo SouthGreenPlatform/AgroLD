@@ -6,7 +6,7 @@ import { prefixes, queryPatterns } from '@/assets/scripts/querypatterns';
 import ArianThread from '@/components/shared/ArianThread.vue';
 import { useSpeciesStore } from '@/stores/species';
 import { renderTripleGraph } from '@/assets/scripts/conceptGraph';
-import { tripleBindingsToElements, isTripleShaped, DEFAULT_MAX_GRAPH_NODES, type SparqlBindingRow } from '@/assets/scripts/sparqlGraphElements';
+import { graphElementsFromBindings, isGraphAvailable, DEFAULT_MAX_GRAPH_NODES, type SparqlBindingRow } from '@/assets/scripts/sparqlGraphElements';
 
 const SPECIES_PARAM_LABEL = 'Species (NCBI taxon id)';
 const speciesStore = useSpeciesStore();
@@ -281,18 +281,27 @@ function getErrorMessage(error: unknown) {
 const GRAPH_CONTAINER_SELECTOR = '#sparql-graph-result';
 const graphStatus = ref('');
 
-// True once a result's variables are exactly s/p/o (any order) -- what a
-// plain `SELECT ?s ?p ?o WHERE {...}` or a CONSTRUCT both return through
-// the existing /api/sparql/ proxy.
-const graphAvailable = computed(() => isTripleShaped((lastJSON.value as { head?: { vars?: string[] } } | null)?.head?.vars));
+// True when a result can be shown as a graph: either a resolvable
+// subject/predicate/object triple (s/p/o or a common alias such as
+// AgroLD's own subject/property/object convention, extra columns
+// ignored), or, failing that, any result with >= 2 columns -- drawn as a
+// star graph anchored on its first URI column (see sparqlGraphElements.ts
+// for both cases in detail).
+const graphAvailable = computed(() => isGraphAvailable((lastJSON.value as { head?: { vars?: string[] } } | null)?.head?.vars));
 
 function renderGraphTab() {
   if (!graphAvailable.value) {
     graphStatus.value = '';
     return;
   }
+  const vars = (lastJSON.value as { head?: { vars?: string[] } } | null)?.head?.vars;
   const bindings = ((lastJSON.value as { results?: { bindings?: SparqlBindingRow[] } } | null)?.results?.bindings || []);
-  const result = tripleBindingsToElements(bindings);
+  const result = graphElementsFromBindings(vars, bindings);
+  if (!result) {
+    graphStatus.value = '';
+    return;
+  }
+  const unit = result.mode === 'triple' ? 'triple' : 'relation';
   // The graph tab's pane is `display:none` until it is the active tab
   // (.pane.active), and cytoscape sizes its canvas to the container's
   // actual pixel box -- mounting it before that class applies would
@@ -301,8 +310,8 @@ function renderGraphTab() {
   nextTick(() => {
     renderTripleGraph(GRAPH_CONTAINER_SELECTOR, result.elements);
     graphStatus.value = result.truncated
-      ? `Showing ${result.shownTriples} of ${result.totalTriples} triples (graph capped at ${DEFAULT_MAX_GRAPH_NODES} nodes for readability).`
-      : `${result.shownTriples} triple${result.shownTriples === 1 ? '' : 's'}.`;
+      ? `Showing ${result.shownEdges} of ${result.totalEdges} ${unit}s (graph capped at ${DEFAULT_MAX_GRAPH_NODES} nodes for readability).`
+      : `${result.shownEdges} ${unit}${result.shownEdges === 1 ? '' : 's'}.`;
   });
 }
 
@@ -736,9 +745,10 @@ watch(
           </div>
           <div id="pane-graph" class="pane" :class="{ active: activeTab === 'graph' }">
             <p v-if="!graphAvailable" class="graph-hint">
-              Execute a query whose results have exactly the <code>s</code>/<code>p</code>/<code>o</code>
-              variables (e.g. <code>SELECT ?s ?p ?o WHERE {...}</code> or a <code>CONSTRUCT</code>) to see it as a
-              graph.
+              Execute a query whose results form a <code>s</code>/<code>p</code>/<code>o</code> triple (e.g.
+              <code>SELECT ?s ?p ?o WHERE {...}</code>, a <code>CONSTRUCT</code>, or AgroLD's own
+              <code>?subject</code>/<code>?property</code>/<code>?object</code> convention), or that return at
+              least two columns including a URI, to see it as a graph.
             </p>
             <template v-else>
               <p class="graph-hint">{{ graphStatus }}</p>
