@@ -587,6 +587,59 @@ via `python-dotenv` in `config/settings.py`).
     (graph capped at 500 nodes for readability)"; a query forcing
     literal objects (`FILTER(isLiteral(?o))`) renders them as distinct
     yellow rectangles with their own tap-to-info panel.
+    **✅ Fixed (2026-12-29) — the strict s/p/o-only detection above
+    meant the Graph tab never appeared for any of the app's own example
+    queries** (`querypatterns.ts`): none of them project output columns
+    literally named `s`/`p`/`o`. Reported by the user after noticing the
+    legacy JSP app's own graph plugin (`d3sparql.js`'s
+    `forcegraph`/`graph`, now retired) always drew *something*, because
+    it linked the first two columns of any `SELECT` positionally,
+    regardless of name — it never built real subject/predicate/object
+    triples either (e.g. its own default query, `SELECT * WHERE {
+    GRAPH ?graph { ?subject ?property ?object } }`, actually linked
+    `graph`↔`subject`, silently dropping `object`). `sparqlGraphElements.ts`
+    now recognizes two shapes instead of one:
+    - **Triple mode** (unchanged core logic): `s`/`p`/`o`, or the
+      common aliases `subject`/`predicate`/`property`/`object` (any
+      one alias per role, case-insensitive), with extra columns simply
+      ignored — this is what makes AgroLD's own `SELECT * WHERE { GRAPH
+      ?graph { ?subject ?property ?object } }` convention resolve
+      correctly now too.
+    - **Star fallback**, for the common case of a result that reports
+      several facts about one resource per row rather than a literal
+      triple (most of `querypatterns.ts`'s own examples, e.g. `SELECT
+      ?graph ?species ?tripleCount` or `SELECT DISTINCT ?Id ?Name
+      ?Species (?other AS ?URI)`): one column anchors each row (the
+      first column holding URI-typed values, else the first column),
+      and every other bound cell in that row becomes a node connected
+      to the anchor, labelled by its own variable name. A literal
+      target is scoped to its row+column (not just its value) so two
+      unrelated rows sharing the same literal, e.g. the same
+      `tripleCount`, don't wrongly collapse onto one shared node — a
+      URI-typed target doesn't need this, since it already identifies
+      one real resource and correctly collapses across rows the same
+      way triple mode does. A result with 0 or 1 column still shows the
+      "not available" hint (no edge is possible), covering the 3 of 13
+      current examples that are single-column
+      (`?relation`/`?OntoTerm`/`?proteinId`).
+    Verified with real clicks on `/sparql-editor` against several
+    `querypatterns.ts` examples: the orthologs pattern (`?Id ?Name
+    ?Species (?other AS ?URI)`, URI column last) renders a correct star
+    graph, anchored on the gene URI, of 264 relations; "Describe
+    uniprot:P0C127" (`?property ?hasValue ?isValueOf`, a `UNION` that
+    leaves one of the two value columns unbound per row) renders 95
+    relations with no crash, confirming an unbound cell is skipped
+    per-cell rather than dropping the whole row; the chromosome-1 genes
+    pattern (`?gene ?start ?end ?strand`, typed-integer literals)
+    renders start/end/strand correctly as literal (yellow) nodes, not
+    URI nodes, confirmed against a live `curl` that Virtuoso returns a
+    numeric literal as `{"type":"literal","datatype":"...integer",...}`
+    (not `"typed-literal"` — the literal-detection check is "anything
+    that isn't `uri` or `bnode`", which already covers this); the
+    single-column "list relation types" pattern correctly falls back to
+    the hint instead of attempting a render; the plain `?s ?p ?o`
+    default query still renders in triple mode exactly as before
+    (regression check).
 17. **Tracked (2026-12-29, not started) — no monitoring of visitor
     traffic, API usage, or LLM consumption.** There is currently no way
     to answer "who is using the app, how much, and at what cost":
