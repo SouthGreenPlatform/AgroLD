@@ -587,3 +587,20 @@ via `python-dotenv` in `config/settings.py`).
     (graph capped at 500 nodes for readability)"; a query forcing
     literal objects (`FILTER(isLiteral(?o))`) renders them as distinct
     yellow rectangles with their own tap-to-info panel.
+17. **Tracked (2026-12-29, not started) — no monitoring of visitor
+    traffic, API usage, or LLM consumption.** There is currently no way
+    to answer "who is using the app, how much, and at what cost":
+    - No visit/pageview analytics on the frontend (no analytics script,
+      no server-side access-log aggregation visible in the repo).
+    - No per-endpoint usage metrics on the backend (request counts,
+      latency, error rates) beyond whatever gunicorn/nginx access logs
+      capture at the infra level, outside this repo's scope.
+    - No tracking of `POST /api/llm/` consumption specifically (calls
+      per IP/day, tokens or cost spent against `LLM_API_KEY`) beyond
+      the per-IP rate ceiling added in point 3 (`LlmRateThrottle`),
+      which bounds abuse but reports nothing: there's no dashboard or
+      log of actual usage against that ceiling over time.
+    No design decided yet (self-hosted dashboard vs. a hosted analytics
+    service, what to log for `/api/llm/` specifically, data retention/
+    privacy for an app with no auth and no user accounts). To revisit
+    as its own scoped effort before implementing anything.
