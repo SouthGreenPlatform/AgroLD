@@ -1,10 +1,20 @@
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, throttle_classes
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle
 
 from .services import LlmNotConfiguredError, generate_reply
 
 
+class LlmRateThrottle(AnonRateThrottle):
+    """Per-IP rate limit for POST /api/llm/, the one endpoint on this
+    otherwise-unthrottled API that spends a paid, finite LLM_API_KEY on
+    every call. Rate configured via DEFAULT_THROTTLE_RATES["llm"]."""
+
+    scope = "llm"
+
+
 @api_view(["POST"])
+@throttle_classes([LlmRateThrottle])
 def chat(request):
     message = request.data.get("message", "")
     history = request.data.get("history", [])

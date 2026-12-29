@@ -103,6 +103,11 @@ LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "https://api.openai.com/v1")
 # such provider ("Albert", the French government's LLM API) to finish a
 # SPARQL-query-generation reply.
 LLM_TIMEOUT = int(os.environ.get("LLM_TIMEOUT", "60"))
+# Per-IP rate limit for POST /api/llm/ (llm/views.py:LlmRateThrottle) -- the
+# one endpoint on this otherwise-unthrottled, unauthenticated API that
+# spends a paid, finite LLM_API_KEY on every call. DRF's rate-string format:
+# "<count>/<second|minute|hour|day>".
+LLM_RATE_LIMIT = os.environ.get("LLM_RATE_LIMIT", "20/hour")
 
 REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": [
@@ -124,6 +129,12 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": None,
     "EXCEPTION_HANDLER": "core.exceptions.agrold_exception_handler",
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    # No DEFAULT_THROTTLE_CLASSES on purpose: every other endpoint here is
+    # deliberately open, public, read-only data (see CLAUDE.md). Only
+    # llm/views.py:chat opts into throttling itself, via LlmRateThrottle.
+    "DEFAULT_THROTTLE_RATES": {
+        "llm": LLM_RATE_LIMIT,
+    },
 }
 
 SPECTACULAR_SETTINGS = {
