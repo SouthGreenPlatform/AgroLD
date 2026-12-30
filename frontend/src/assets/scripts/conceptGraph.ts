@@ -1,4 +1,5 @@
 import cytoscape, { type Core, type ElementDefinition, type Stylesheet } from 'cytoscape';
+import { DEFAULT_MAX_GRAPH_NODES } from './sparqlGraphElements';
 
 // Renders the concept/relation graph Advanced Search's "View as graph" tab
 // (and, once wired, the SPARQL Editor's "Graph" tab) build from AgroLD
@@ -98,14 +99,27 @@ const TRIPLE_STYLESHEET: Stylesheet[] = [
 
 const instances = new Map<string, Core>();
 
-function showInfoPanel(root: HTMLElement, html: string) {
-  let panel = root.querySelector<HTMLDivElement>('.concept-graph-info');
-  if (!panel) {
-    panel = document.createElement('div');
-    panel.className = 'concept-graph-info';
-    root.appendChild(panel);
-  }
-  panel.innerHTML = html;
+// knetmaps_adaptator.js's Attribute(attrname, value) pairs, as carried on a
+// concept node's data().attributes. Bookkeeping entries processDescribe
+// adds for every concept (not real literal properties of the described
+// entity) are left out of the table.
+interface ConceptAttribute {
+  attrname: string;
+  value: string;
+}
+const NON_LITERAL_ATTRIBUTE_NAMES = new Set(['visible', 'flagged', 'IRI']);
+
+function escapeHtml(value: string): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function toPlainElements(elements: ElementDefinition[]) {
+  return elements.map((e) => ({ group: (e as any).group, data: { ...(e as any).data } }));
 }
 
 /**
@@ -117,26 +131,60 @@ function showInfoPanel(root: HTMLElement, html: string) {
  * adds nothing for them (no error); passing plain objects at
  * construction time avoids that and avoids holding a live reference
  * into a caller's own state.
+ *
+ * Builds a two-column layout: the cytoscape canvas plus a persistent side
+ * panel (`.concept-graph-panel`) that `onTap` fills in -- replaces the
+ * previous floating, non-interactive overlay, which couldn't host a
+ * scrollable table or a clickable button.
  */
-function mountGraph(containerSelector: string, elements: ElementDefinition[], style: Stylesheet[], onTap: (cy: Core, root: HTMLElement) => void): void {
+function mountGraph(
+  containerSelector: string,
+  elements: ElementDefinition[],
+  style: Stylesheet[],
+  onTap: (cy: Core, panel: HTMLElement) => void
+): Core | undefined {
   const root = document.querySelector<HTMLElement>(containerSelector);
-  if (!root) return;
+  if (!root) return undefined;
 
   instances.get(containerSelector)?.destroy();
   root.innerHTML = '';
+  root.classList.add('concept-graph-root');
   const canvas = document.createElement('div');
   canvas.className = 'concept-graph-canvas';
+  const panel = document.createElement('div');
+  panel.className = 'concept-graph-panel';
+  panel.innerHTML = '<p class="concept-graph-panel-hint">Cliquez sur un nœud ou une relation pour en voir le détail.</p>';
   root.appendChild(canvas);
+  root.appendChild(panel);
 
-  const plainElements = elements.map((e) => ({ group: (e as any).group, data: { ...(e as any).data } }));
   const cy = cytoscape({
     container: canvas,
-    elements: plainElements,
+    elements: toPlainElements(elements),
     style,
     layout: { name: 'cose', animate: false }
   });
   instances.set(containerSelector, cy);
-  onTap(cy, root);
+  onTap(cy, panel);
+  return cy;
+}
+
+function conceptPanelHtml(data: Record<string, any>, alreadyExpanded: boolean): string {
+  const attributes: ConceptAttribute[] = Array.isArray(data.attributes) ? data.attributes : [];
+  const literalRows = attributes.filter((a) => !NON_LITERAL_ATTRIBUTE_NAMES.has(a.attrname));
+  const rowsHtml = literalRows.length
+    ? literalRows.map((a) => `<tr><td>${escapeHtml(a.attrname)}</td><td>${escapeHtml(a.value)}</td></tr>`).join('')
+    : '<tr><td colspan="2"><em>Aucune valeur littérale</em></td></tr>';
+
+  const expandHtml = alreadyExpanded
+    ? '<p class="concept-graph-expand-state">Entités connectées déjà chargées.</p>'
+    : '<button type="button" class="concept-graph-expand-btn">Étendre les entités connectées</button>';
+
+  return (
+    `<h4>${escapeHtml(data.displayValue)}</h4>` +
+    `<p><b>Type :</b> ${escapeHtml(data.conceptType)}</p>` +
+    `<table class="concept-graph-attr-table"><tbody>${rowsHtml}</tbody></table>` +
+    expandHtml
+  );
 }
 
 /**
@@ -145,16 +193,86 @@ function mountGraph(containerSelector: string, elements: ElementDefinition[], st
  * `containerSelector`, replacing any previous graph in it.
  */
 export function renderConceptGraph(containerSelector: string, elements: ElementDefinition[]): void {
-  mountGraph(containerSelector, elements, CONCEPT_STYLESHEET, (cy, root) => {
+  mountGraph(containerSelector, elements, CONCEPT_STYLESHEET, (cy, panel) => {
     cy.on('tap', 'node', (evt) => {
-      const d = evt.target.data();
-      showInfoPanel(root, `<b>Concept:</b> ${d.displayValue}<br><b>Type:</b> ${d.conceptType}`);
+      renderConceptNodePanel(containerSelector, evt.target.id(), panel);
     });
     cy.on('tap', 'edge', (evt) => {
       const d = evt.target.data();
-      showInfoPanel(root, `<b>Relation:</b> ${d.label}`);
+      panel.innerHTML = `<p><b>Relation :</b> ${escapeHtml(d.label)}</p>`;
     });
   });
+}
+
+// knetmaps_adaptator.js's single global instance (a classic script loaded
+// by AdvancedSearch.vue's addPlugin() chain, not an ESM import): read
+// lazily, at tap/expand time, rather than imported, since this module has
+// no build-time dependency on that legacy bridge.
+function adaptator(): any {
+  return (window as any).KNETMAPS_ADAPTATOR;
+}
+
+function renderConceptNodePanel(containerSelector: string, nodeId: string, panel: HTMLElement): void {
+  const cy = instances.get(containerSelector);
+  const node = cy?.getElementById(nodeId);
+  if (!node || node.empty()) return;
+  const data = node.data();
+  const alreadyExpanded = Boolean(adaptator()?.completeConceptURIs?.[data.iri]);
+  panel.innerHTML = conceptPanelHtml(data, alreadyExpanded);
+
+  const expandBtn = panel.querySelector<HTMLButtonElement>('.concept-graph-expand-btn');
+  expandBtn?.addEventListener('click', () => {
+    expandBtn.disabled = true;
+    expandBtn.textContent = 'Extension en cours…';
+    const result = adaptator()?.expandConcept(data.iri);
+    result?.done((delta: { newElements: ElementDefinition[]; updatedNode: ElementDefinition | null }) => {
+      applyExpansion(containerSelector, data.iri, delta);
+      renderConceptNodePanel(containerSelector, nodeId, panel);
+    });
+  });
+}
+
+/**
+ * Merges an expand's delta into the already-mounted cytoscape instance:
+ * refreshes the expanded node's own data (its literal properties, now
+ * fetched) and adds any newly discovered neighbors near it, without
+ * touching the position of any node already on screen. Capped at
+ * DEFAULT_MAX_GRAPH_NODES, same convention as the SparqlEditor Graph tab.
+ */
+function applyExpansion(
+  containerSelector: string,
+  expandedIri: string,
+  delta: { newElements: ElementDefinition[]; updatedNode: ElementDefinition | null }
+): void {
+  const cy = instances.get(containerSelector);
+  if (!cy) return;
+
+  if (delta.updatedNode) {
+    const nodeId = (delta.updatedNode as any).data.id;
+    cy.getElementById(nodeId).data((delta.updatedNode as any).data);
+  }
+
+  const newNodeCount = delta.newElements.filter((e) => (e as any).group === 'nodes').length;
+  if (newNodeCount === 0) return;
+  if (cy.nodes().length + newNodeCount > DEFAULT_MAX_GRAPH_NODES) {
+    return;
+  }
+
+  const anchorId = (adaptator()?.mapConceptURI2Id ?? {})[expandedIri] ?? '';
+  const anchor = cy.getElementById(anchorId);
+  const anchorPos = anchor && !anchor.empty() ? anchor.position() : { x: 0, y: 0 };
+
+  const added = cy.add(toPlainElements(delta.newElements));
+  const newNodes = added.nodes();
+  newNodes.forEach((n) => {
+    n.position({
+      x: anchorPos.x + (Math.random() - 0.5) * 60,
+      y: anchorPos.y + (Math.random() - 0.5) * 60
+    });
+  });
+  if (newNodes.length) {
+    newNodes.layout({ name: 'cose', animate: false, randomize: false, fit: false } as any).run();
+  }
 }
 
 /**
@@ -163,14 +281,14 @@ export function renderConceptGraph(containerSelector: string, elements: ElementD
  * bindings) into the element matched by `containerSelector`.
  */
 export function renderTripleGraph(containerSelector: string, elements: ElementDefinition[]): void {
-  mountGraph(containerSelector, elements, TRIPLE_STYLESHEET, (cy, root) => {
+  mountGraph(containerSelector, elements, TRIPLE_STYLESHEET, (cy, panel) => {
     cy.on('tap', 'node', (evt) => {
       const d = evt.target.data();
-      showInfoPanel(root, `<b>${d.isLiteral ? 'Literal' : 'Resource'}:</b> ${d.fullValue}`);
+      panel.innerHTML = `<p><b>${d.isLiteral ? 'Literal' : 'Resource'} :</b> ${escapeHtml(d.fullValue)}</p>`;
     });
     cy.on('tap', 'edge', (evt) => {
       const d = evt.target.data();
-      showInfoPanel(root, `<b>Predicate:</b> ${d.label}`);
+      panel.innerHTML = `<p><b>Predicate :</b> ${escapeHtml(d.label)}</p>`;
     });
   });
 }

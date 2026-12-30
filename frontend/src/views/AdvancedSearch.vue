@@ -125,12 +125,13 @@ const variables = `
   Not scoped on purpose: Vue's scoped-style transform appends a
   data-v-* attribute selector to every rule it finds, but
   #graphViewResult and everything conceptGraph.ts puts inside it
-  (.concept-graph-canvas, the cytoscape-generated canvas, .concept-graph-info)
-  are built by raw DOM calls, not this component's own template, so none
-  of them ever carry that attribute -- a scoped rule here would silently
-  fail to match. #graphViewResult's own explicit height matters for the
-  same reason the old knetmaps container needed one: cytoscape sizes its
-  canvas to its container's actual pixel height, not an intrinsic one.
+  (.concept-graph-root, .concept-graph-canvas, the cytoscape-generated
+  canvas, .concept-graph-panel) are built by raw DOM calls, not this
+  component's own template, so none of them ever carry that attribute --
+  a scoped rule here would silently fail to match. #graphViewResult's own
+  explicit height matters for the same reason the old knetmaps container
+  needed one: cytoscape sizes its canvas to its container's actual pixel
+  height, not an intrinsic one.
 -->
 <style>
 #graphViewResult {
@@ -141,21 +142,66 @@ const variables = `
   left: 0px;
 }
 
-.concept-graph-canvas {
+.concept-graph-root {
+  display: flex;
   width: 100%;
   height: 100%;
 }
 
-.concept-graph-info {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  max-width: 320px;
-  padding: 6px 10px;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid #ccc;
-  border-radius: 4px;
+.concept-graph-canvas {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+}
+
+.concept-graph-panel {
+  flex: 0 0 300px;
+  max-width: 300px;
+  height: 100%;
+  overflow-y: auto;
+  padding: 10px 12px;
+  background: #fafafa;
+  border-left: 1px solid #ccc;
   font-size: 0.85rem;
-  pointer-events: none;
+}
+
+.concept-graph-panel h4 {
+  margin: 0 0 6px;
+  font-size: 0.95rem;
+  word-break: break-word;
+}
+
+.concept-graph-panel-hint {
+  color: #666;
+}
+
+.concept-graph-attr-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 8px 0;
+}
+
+.concept-graph-attr-table td {
+  border-bottom: 1px solid #e0e0e0;
+  padding: 3px 4px;
+  vertical-align: top;
+  word-break: break-word;
+}
+
+.concept-graph-attr-table td:first-child {
+  font-weight: 600;
+  width: 40%;
+}
+
+.concept-graph-expand-btn {
+  width: 100%;
+  margin-top: 6px;
+  padding: 5px 8px;
+  cursor: pointer;
+}
+
+.concept-graph-expand-state {
+  color: #666;
+  font-style: italic;
 }
 </style>
