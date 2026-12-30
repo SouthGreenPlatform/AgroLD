@@ -208,12 +208,14 @@ function Graph() {
             }
         }
         if (foundAt > -1) {
-            this.nodes[foundAt].data.iri = node.data.iri;
-            this.nodes[foundAt].data.id = node.data.id;
-            this.nodes[foundAt].data.pid = node.data.pid;
-            this.nodes[foundAt].data.value = node.data.value;
-            this.nodes[foundAt].data.flagged = node.dataflagged;
-            this.nodes[foundAt].data.annotation = node.data.annotation;
+            // Full replace (not a per-field copy): re-describing an entity
+            // that already exists as a bare linked-concept node (added by
+            // some other entity's processDescribe, with empty attributes)
+            // must also refresh its attributes/displayValue/style fields,
+            // not just the handful this used to copy -- otherwise expand's
+            // freshly fetched literal properties would never reach the
+            // already-rendered node.
+            this.nodes[foundAt].data = node.data;
         } else {
             this.nodes.push(node);
         }
@@ -274,6 +276,11 @@ function NodeData(concept, flagged, conceptTypeStyle) {
     this.conceptBorderWidth = conceptTypeStyle.conceptBorderWidth;
     this.conceptShape = conceptTypeStyle.conceptShape;
     this.conceptTextBGcolor = conceptTypeStyle.conceptTextBGcolor;
+    // Carried through to cytoscape's node.data() so the "View as graph"
+    // tab's side panel can show the entity's literal properties on tap
+    // (conceptGraph.ts:renderConceptNodePanel); Concept.attributes is
+    // populated by processDescribe but was previously dropped here.
+    this.attributes = concept.attributes;
 }
 
 //function NodeData(Concept) // ??? separate style that identifies types of concepts
@@ -334,6 +341,14 @@ function KnetmapsAdaptator(excludeRelations) {
     this.mapConceptURI2Concept = {};
     this.mapRelationId2Relation = {};
     this.completeConceptURIs = {};
+    // How much of _graphJSON.nodes/.edges has already been handed to
+    // cytoscape -- addConcept/addNode/addRelation only ever append a truly
+    // new entry or update one in place (never reorder/remove), so slicing
+    // from these counts after a describe call gives exactly the elements
+    // an expand needs to add, without re-adding ones cytoscape already has
+    // (cy.add() throws on a duplicate id).
+    this.lastRenderedNodeCount = 0;
+    this.lastRenderedEdgeCount = 0;
 
     this._conceptStyles = {
         "Gene": {
@@ -514,12 +529,32 @@ function KnetmapsAdaptator(excludeRelations) {
         return this.nextId.toString(); // les id doivent être des chaines de caractères, sinon Knetmaps n'affichent pas les infos
     };
 
+    // describe4visualization's ?type is a group_concat of every rdf:type a
+    // linked entity has (e.g. "...Gene; ...Transcription_Factor"), so a
+    // connected entity is usually multi-valued -- only the central
+    // concept's own "type" row (handled separately in processDescribe) is
+    // ever a single clean URI. Picks the first candidate recognized as an
+    // AgroLD concept type (KNETMAPS_STYLES.conceptStyle), instead of just
+    // the last segment of the whole concatenated string, which almost
+    // never names a real concept type (e.g. "Transcription_Factor" here).
     this.extractConceptTypeName = function (typeURI) {
-        var conceptTypeName = getIRILocalname(typeURI);
-        if (conceptTypeName === "Metabolic_Pathway") {
-            conceptTypeName = "Pathway";
+        if (!typeURI) {
+            return typeURI;
         }
-        return conceptTypeName;
+        var tthis = this;
+        var normalize = function (name) {
+            return name === "Metabolic_Pathway" ? "Pathway" : name;
+        };
+        var candidates = typeURI.split(';').map(function (s) {
+            return s.trim();
+        }).filter(Boolean);
+        for (var i = 0; i < candidates.length; i++) {
+            var name = normalize(getIRILocalname(candidates[i]));
+            if (name in tthis.KNETMAPS_STYLES.conceptStyle) {
+                return name;
+            }
+        }
+        return normalize(getIRILocalname(candidates[0] || typeURI));
     };
 
     this.processDescribe = function (conceptURI, entityData) {
@@ -544,8 +579,17 @@ function KnetmapsAdaptator(excludeRelations) {
         for (var i = 0; i < entityData.length; i++) {
             var _graph = getIRILocalname(entityData[i].graph);
             var _property = entityData[i].property;
-            var _hasValue = entityData[i].hasValue;
-            var _isValueOf = entityData[i].isValueOf;
+            // This bridge's "" === unbound checks below (e.g. picking
+            // which of the two is the real linked-entity URI, or deciding
+            // whether a row becomes a literal attribute) need an actual ""
+            // for an unbound SPARQL variable. The historical Java backend
+            // always included the key with "" when unbound; this one
+            // (core/sparql_client.py:flatten_bindings) simply omits an
+            // unbound variable's key, which left every such check reading
+            // undefined !== "" -- defaulting here restores the "" the rest
+            // of this function assumes.
+            var _hasValue = entityData[i].hasValue || "";
+            var _isValueOf = entityData[i].isValueOf || "";
             var _type = this.extractConceptTypeName(entityData[i].type);
             
             var relationName = getIRILocalname(_property);
@@ -703,6 +747,51 @@ function KnetmapsAdaptator(excludeRelations) {
         // AdvancedSearch.vue -- see CLAUDE.md points 13/15 for why this
         // replaces KNETMAPS.KnetMaps().draw(divTarget).
         window.renderConceptGraph(divTarget, this._graphJSON.nodes.concat(this._graphJSON.edges));
+        this.lastRenderedNodeCount = this._graphJSON.nodes.length;
+        this.lastRenderedEdgeCount = this._graphJSON.edges.length;
+    };
+
+    // Entry point for the "View as graph" tab's side panel "Expand" button
+    // (conceptGraph.ts). Reuses fetchConceptDescription/processDescribe
+    // as-is -- the only new logic here is computing which of _graphJSON's
+    // nodes/edges are new since the last render, so the caller can add
+    // just those to its already-mounted cytoscape instance instead of
+    // rebuilding the whole graph (which would reset pan/zoom and jump
+    // every existing node to a new layout position).
+    this.expandConcept = function (conceptURI) {
+        var tthis = this;
+        var deferred = $.Deferred();
+        if (conceptURI in this.completeConceptURIs) {
+            // Already fully described (either it was the graph's initial
+            // entity, or an earlier expand already fetched it): nothing new
+            // to fetch, so resolve immediately with an empty delta instead
+            // of issuing a pointless request.
+            deferred.resolve({newElements: [], updatedNode: null});
+            return deferred.promise();
+        }
+        this.fetchConceptDescription(conceptURI).done(function () {
+            deferred.resolve(tthis.getIncrementalElements(conceptURI));
+        });
+        return deferred.promise();
+    };
+
+    this.getIncrementalElements = function (centralURI) {
+        var allNodes = this._graphJSON.nodes;
+        var allEdges = this._graphJSON.edges;
+        var newNodes = allNodes.slice(this.lastRenderedNodeCount);
+        var newEdges = allEdges.slice(this.lastRenderedEdgeCount);
+        this.lastRenderedNodeCount = allNodes.length;
+        this.lastRenderedEdgeCount = allEdges.length;
+
+        var centralId = this.mapConceptURI2Id[centralURI];
+        var updatedNode = null;
+        for (var i = 0; i < allNodes.length; i++) {
+            if (allNodes[i].data.id === centralId) {
+                updatedNode = allNodes[i];
+                break;
+            }
+        }
+        return {newElements: newNodes.concat(newEdges), updatedNode: updatedNode};
     };
 }
 

@@ -657,3 +657,79 @@ via `python-dotenv` in `config/settings.py`).
     service, what to log for `/api/llm/` specifically, data retention/
     privacy for an app with no auth and no user accounts). To revisit
     as its own scoped effort before implementing anything.
+18. **✅ Added (2026-12-30) — Advanced Search "View as graph": entity
+    detail panel + expand connected entities.** The tab's node-tap panel
+    used to show only `Concept: X / Type: Y`; it's now a persistent side
+    panel (`conceptGraph.ts`, replacing the old floating, non-interactive
+    `.concept-graph-info` overlay) with a literal-properties table and an
+    "Étendre les entités connectées" button, reusing the exact
+    `/api/describe4visualization/` data the tab already fetched for the
+    central entity (`knetmaps_adaptator.js`'s `Concept.attributes`, never
+    surfaced before this). Expand reuses `fetchConceptDescription`/
+    `processDescribe` as-is on the tapped entity's own URI; a new
+    `expandConcept()`/`getIncrementalElements()` pair tracks how much of
+    `_graphJSON.nodes`/`.edges` has already been rendered and hands only
+    the new elements to a new `cy.add()`-based incremental render
+    (`addToConceptGraph`-equivalent logic inside `conceptGraph.ts`, new
+    nodes positioned near the expanded node and laid out with `cose`
+    restricted to just them), so existing nodes keep their position/pan/
+    zoom instead of the whole graph re-laying out from scratch. Capped at
+    the same `DEFAULT_MAX_GRAPH_NODES = 500` used by the SparqlEditor
+    Graph tab (point 16).
+    **Two pre-existing bugs found and fixed along the way, both of which
+    left the tab showing a single node with no neighbors and no literal
+    properties for any real entity** (not a regression from this work --
+    confirmed by reproducing against live data before changing anything):
+    (a) `processDescribe` read `entityData[i].hasValue`/`.isValueOf`
+    directly and compared the result `=== ""` to decide which one holds
+    the real value; `core/sparql_client.py:flatten_bindings` omits an
+    unbound SPARQL variable's key entirely instead of including it as
+    `""` (confirmed via a live `curl`), so an omitted key read as
+    `undefined`, which is never `=== ""` -- every literal property was
+    silently dropped, and every linked-entity edge whose URI only came
+    through `isValueOf` resolved to `oURI = undefined`. Fixed by
+    defaulting both to `""` when the key is absent.
+    (b) `extractConceptTypeName` took the IRI-localname of the whole
+    `?type` value, but a linked entity's `?type` is a `group_concat` of
+    *every* `rdf:type` it has (e.g. `"...Gene; ...Transcription_Factor"`)
+    -- taking the local name of that concatenated string picked the last
+    segment (`"Transcription_Factor"`, not an AgroLD concept type), so
+    the recognized-type check that decides whether a linked entity
+    becomes a node always failed. Fixed to split on `;` and return the
+    first candidate that is a recognized concept type (falling back to
+    the previous behavior when none is), which also fixes
+    `availableRelationCounts` (point 13's relation-filter checkboxes) the
+    same way.
+    Verified with real clicks on `/advanced-search` (Protein Q93V43 /
+    TCP2_ARATH): the central node's panel now lists ~20 literal
+    properties (references, GO/keyword classifications, free-text
+    function/expression descriptions, etc.); a previously-invisible Gene
+    neighbor (AT4G18390, linked only via `isValueOf`) and a second
+    Protein (via `seeAlso`) now render, matching the relation-filter
+    checkboxes' own counts (`See also (3)`, `Encodes (1)`); expanding
+    that Gene node pulls in several more regulator Gene nodes through
+    `RO_...` edges without moving the already-rendered nodes; expanding
+    an already-central or already-expanded node shows "Entités
+    connectées déjà chargées." instead of re-fetching. The SparqlEditor
+    Graph tab (point 16), which shares `conceptGraph.ts`'s `mountGraph`/
+    panel plumbing but not the expand button, was re-checked for
+    regressions (264-relation example query: renders and node-tap panel
+    both still work).
+    **Follow-up fix (same day), reported by the user from manual
+    testing**: the canvas appeared squeezed to a sliver and hidden behind
+    the new side panel. Root cause: making `#graphViewResult` itself a
+    flex row (to lay out canvas + panel) collided with legacy code
+    (`lib.js:renderGraphRelationFilter`) that `.prepend()`s a relation-
+    filter checkbox bar into that same element right after this tab
+    renders -- that bar became a third flex item competing for
+    horizontal space, squeezing the canvas down to a few pixels next to
+    the panel's fixed 300px. Confirmed via `getBoundingClientRect()`
+    before and after the fix (canvas width 2.6px → 868.9px at an
+    unchanged container width). Fixed by moving the flex-row styling off
+    `#graphViewResult` onto a new nested wrapper (`.concept-graph-row`)
+    that holds only the canvas and the panel, leaving `#graphViewResult`
+    a plain block element so the filter bar stacks above the graph
+    instead of squeezing it. A `ResizeObserver` + `cy.resize()` was also
+    added on the canvas (cytoscape never re-reads its container's size on
+    its own after construction), as defense in depth against a similar
+    squeeze from any future sibling or a window resize.
