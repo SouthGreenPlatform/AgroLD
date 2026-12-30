@@ -136,6 +136,15 @@ function toPlainElements(elements: ElementDefinition[]) {
  * panel (`.concept-graph-panel`) that `onTap` fills in -- replaces the
  * previous floating, non-interactive overlay, which couldn't host a
  * scrollable table or a clickable button.
+ *
+ * Canvas and panel are wrapped in their own flex row (`.concept-graph-row`)
+ * instead of making `containerSelector`'s element itself a flex container:
+ * for Advanced Search's "View as graph" tab, that element (`#graphViewResult`)
+ * also receives a relation-filter checkbox bar, `.prepend()`-ed into it
+ * separately by legacy code (lib.js:renderGraphRelationFilter) right after
+ * this renders -- making the element flex would turn that bar into a third
+ * flex item competing for horizontal space with the canvas, squeezing it
+ * down to a sliver next to the panel instead of leaving it stacked above.
  */
 function mountGraph(
   containerSelector: string,
@@ -148,14 +157,16 @@ function mountGraph(
 
   instances.get(containerSelector)?.destroy();
   root.innerHTML = '';
-  root.classList.add('concept-graph-root');
+  const row = document.createElement('div');
+  row.className = 'concept-graph-row';
   const canvas = document.createElement('div');
   canvas.className = 'concept-graph-canvas';
   const panel = document.createElement('div');
   panel.className = 'concept-graph-panel';
   panel.innerHTML = '<p class="concept-graph-panel-hint">Cliquez sur un nœud ou une relation pour en voir le détail.</p>';
-  root.appendChild(canvas);
-  root.appendChild(panel);
+  row.appendChild(canvas);
+  row.appendChild(panel);
+  root.appendChild(row);
 
   const cy = cytoscape({
     container: canvas,
@@ -164,6 +175,19 @@ function mountGraph(
     layout: { name: 'cose', animate: false }
   });
   instances.set(containerSelector, cy);
+
+  // Cytoscape sizes its canvas once at construction and never re-reads the
+  // container on its own: now that the canvas shares its row with a fixed-
+  // width side panel, any later resize of #graphViewResult (a responsive
+  // Bootstrap container, so this includes an ordinary window resize) left
+  // the already-rendered graph at its old, wider canvas size -- visually
+  // sliding under the panel instead of shrinking to fit next to it.
+  // cy.resize() alone (not cy.fit(), which would also re-pan/re-zoom) just
+  // corrects the drawing surface to the container's current size.
+  const resizeObserver = new ResizeObserver(() => cy.resize());
+  resizeObserver.observe(canvas);
+  cy.on('destroy', () => resizeObserver.disconnect());
+
   onTap(cy, panel);
   return cy;
 }

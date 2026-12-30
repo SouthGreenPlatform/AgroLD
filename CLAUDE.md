@@ -715,3 +715,21 @@ via `python-dotenv` in `config/settings.py`).
     panel plumbing but not the expand button, was re-checked for
     regressions (264-relation example query: renders and node-tap panel
     both still work).
+    **Follow-up fix (same day), reported by the user from manual
+    testing**: the canvas appeared squeezed to a sliver and hidden behind
+    the new side panel. Root cause: making `#graphViewResult` itself a
+    flex row (to lay out canvas + panel) collided with legacy code
+    (`lib.js:renderGraphRelationFilter`) that `.prepend()`s a relation-
+    filter checkbox bar into that same element right after this tab
+    renders -- that bar became a third flex item competing for
+    horizontal space, squeezing the canvas down to a few pixels next to
+    the panel's fixed 300px. Confirmed via `getBoundingClientRect()`
+    before and after the fix (canvas width 2.6px → 868.9px at an
+    unchanged container width). Fixed by moving the flex-row styling off
+    `#graphViewResult` onto a new nested wrapper (`.concept-graph-row`)
+    that holds only the canvas and the panel, leaving `#graphViewResult`
+    a plain block element so the filter bar stacks above the graph
+    instead of squeezing it. A `ResizeObserver` + `cy.resize()` was also
+    added on the canvas (cytoscape never re-reads its container's size on
+    its own after construction), as defense in depth against a similar
+    squeeze from any future sibling or a window resize.

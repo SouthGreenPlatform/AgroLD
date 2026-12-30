@@ -125,13 +125,17 @@ const variables = `
   Not scoped on purpose: Vue's scoped-style transform appends a
   data-v-* attribute selector to every rule it finds, but
   #graphViewResult and everything conceptGraph.ts puts inside it
-  (.concept-graph-root, .concept-graph-canvas, the cytoscape-generated
+  (.concept-graph-row, .concept-graph-canvas, the cytoscape-generated
   canvas, .concept-graph-panel) are built by raw DOM calls, not this
   component's own template, so none of them ever carry that attribute --
   a scoped rule here would silently fail to match. #graphViewResult's own
   explicit height matters for the same reason the old knetmaps container
   needed one: cytoscape sizes its canvas to its container's actual pixel
-  height, not an intrinsic one.
+  height, not an intrinsic one. #graphViewResult itself is NOT a flex
+  container: lib.js:renderGraphRelationFilter .prepend()s a relation-filter
+  checkbox bar straight into it, next to .concept-graph-row, so it must
+  stay a normal block element for that bar to stack above the graph
+  instead of squeezing it horizontally as a third flex item.
 -->
 <style>
 #graphViewResult {
@@ -142,7 +146,7 @@ const variables = `
   left: 0px;
 }
 
-.concept-graph-root {
+.concept-graph-row {
   display: flex;
   width: 100%;
   height: 100%;
