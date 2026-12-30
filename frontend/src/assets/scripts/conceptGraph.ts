@@ -163,7 +163,7 @@ function mountGraph(
   canvas.className = 'concept-graph-canvas';
   const panel = document.createElement('div');
   panel.className = 'concept-graph-panel';
-  panel.innerHTML = '<p class="concept-graph-panel-hint">Cliquez sur un nœud ou une relation pour en voir le détail.</p>';
+  panel.innerHTML = '<p class="concept-graph-panel-hint">Click a node or relation to see its details.</p>';
   row.appendChild(canvas);
   row.appendChild(panel);
   root.appendChild(row);
@@ -197,15 +197,15 @@ function conceptPanelHtml(data: Record<string, any>, alreadyExpanded: boolean): 
   const literalRows = attributes.filter((a) => !NON_LITERAL_ATTRIBUTE_NAMES.has(a.attrname));
   const rowsHtml = literalRows.length
     ? literalRows.map((a) => `<tr><td>${escapeHtml(a.attrname)}</td><td>${escapeHtml(a.value)}</td></tr>`).join('')
-    : '<tr><td colspan="2"><em>Aucune valeur littérale</em></td></tr>';
+    : '<tr><td colspan="2"><em>No literal values</em></td></tr>';
 
   const expandHtml = alreadyExpanded
-    ? '<p class="concept-graph-expand-state">Entités connectées déjà chargées.</p>'
-    : '<button type="button" class="concept-graph-expand-btn">Étendre les entités connectées</button>';
+    ? '<p class="concept-graph-expand-state">Connected entities already loaded.</p>'
+    : '<button type="button" class="concept-graph-expand-btn">Expand connected entities</button>';
 
   return (
     `<h4>${escapeHtml(data.displayValue)}</h4>` +
-    `<p><b>Type :</b> ${escapeHtml(data.conceptType)}</p>` +
+    `<p><b>Type:</b> ${escapeHtml(data.conceptType)}</p>` +
     `<table class="concept-graph-attr-table"><tbody>${rowsHtml}</tbody></table>` +
     expandHtml
   );
@@ -223,7 +223,7 @@ export function renderConceptGraph(containerSelector: string, elements: ElementD
     });
     cy.on('tap', 'edge', (evt) => {
       const d = evt.target.data();
-      panel.innerHTML = `<p><b>Relation :</b> ${escapeHtml(d.label)}</p>`;
+      panel.innerHTML = `<p><b>Relation:</b> ${escapeHtml(d.label)}</p>`;
     });
   });
 }
@@ -247,7 +247,7 @@ function renderConceptNodePanel(containerSelector: string, nodeId: string, panel
   const expandBtn = panel.querySelector<HTMLButtonElement>('.concept-graph-expand-btn');
   expandBtn?.addEventListener('click', () => {
     expandBtn.disabled = true;
-    expandBtn.textContent = 'Extension en cours…';
+    expandBtn.textContent = 'Expanding…';
     const result = adaptator()?.expandConcept(data.iri);
     result?.done((delta: { newElements: ElementDefinition[]; updatedNode: ElementDefinition | null }) => {
       applyExpansion(containerSelector, data.iri, delta);
@@ -308,11 +308,11 @@ export function renderTripleGraph(containerSelector: string, elements: ElementDe
   mountGraph(containerSelector, elements, TRIPLE_STYLESHEET, (cy, panel) => {
     cy.on('tap', 'node', (evt) => {
       const d = evt.target.data();
-      panel.innerHTML = `<p><b>${d.isLiteral ? 'Literal' : 'Resource'} :</b> ${escapeHtml(d.fullValue)}</p>`;
+      panel.innerHTML = `<p><b>${d.isLiteral ? 'Literal' : 'Resource'}:</b> ${escapeHtml(d.fullValue)}</p>`;
     });
     cy.on('tap', 'edge', (evt) => {
       const d = evt.target.data();
-      panel.innerHTML = `<p><b>Predicate :</b> ${escapeHtml(d.label)}</p>`;
+      panel.innerHTML = `<p><b>Predicate:</b> ${escapeHtml(d.label)}</p>`;
     });
   });
 }
