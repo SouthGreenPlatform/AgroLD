@@ -38,9 +38,6 @@ function onModalHidden() {
   MODAL_OPEN = 0;
   unmountViewAsGraphTab();
   unmountAllPaginatedResultTabs();
-  for (var i in ModalContext.ACTIVE)
-    if (ModalContext.ACTIVE.hasOwnProperty(i) && typeof ModalContext.ACTIVE[i] === 'number')
-      ModalContext.ACTIVE[i] = 0;
 }
 
 /* we read a result */
