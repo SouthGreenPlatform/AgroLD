@@ -552,11 +552,10 @@ via `python-dotenv` in `config/settings.py`).
     standard CSS instead of Bootstrap v4 data-API wiring) is the
     planned way to retire this whole bridge layer, but as its own
     separate, planned effort — scope includes the keyword form and the
-    tabs still legacy after points 19 and 20 (Orthology, Regulators,
-    PPI, Publications, Gene's "Terms associated", Expression, See
-    also), with the SPARQL Editor handoff (point 12, `(in Sparql)`) as
-    the highest-risk remaining part to reimplement without a
-    feature-parity regression.
+    tabs still legacy after points 19, 20 and 21 (Publications, Gene's
+    "Terms associated", Expression, See also), with the SPARQL Editor
+    handoff (point 12, `(in Sparql)`) as the highest-risk remaining
+    part to reimplement without a feature-parity regression.
 16. **✅ Added (2026-12-28) — SparqlEditor "Graph" tab, reusing point
     13's cytoscape.js integration.** `conceptGraph.ts` now exports a
     shared `mountGraph()` helper used by both `renderConceptGraph`
@@ -847,7 +846,8 @@ via `python-dotenv` in `config/settings.py`).
     guard, which the legacy code had no equivalent of (a slow page could
     overwrite a faster later one).
     **Bug found by an advisor review before merging, not by manual
-    testing — fixed before the first commit landed**: an empty page
+    testing — fixed in a follow-up commit (`31d9a35`) before anything
+    was pushed**: an empty page
     (a total that's an exact multiple of the page size) or a failed
     fetch rendered no nav buttons at all, stranding the user with no
     way back to the previous page — legacy `addNavButtons` always kept
@@ -910,8 +910,68 @@ via `python-dotenv` in `config/settings.py`).
     **Not verified**: Pathway→Participating genes, for the same
     pre-existing reason as point 19's Pathway gap (zero Pathway-typed
     entities in the live store).
-    **Remaining scope, updated**: the keyword form, the filtered tabs
-    (Orthology/Regulators/PPI), Publications, Gene's "Terms associated",
-    Expression, See also, and the SPARQL Editor handoff (`(in Sparql)`,
-    already matched exactly by this step but not migrated off the
-    `.mdpre`/legacy-link mechanism itself) are still legacy.
+    **Remaining scope, updated**: the keyword form, Publications,
+    Gene's "Terms associated", Expression, See also, and the SPARQL
+    Editor handoff (`(in Sparql)`, already matched exactly by this step
+    but not migrated off the `.mdpre`/legacy-link mechanism itself) are
+    still legacy. The filtered tabs (Orthology/Regulators/PPI) are
+    migrated in point 21.
+21. **✅ Added (2026-12-31) — Advanced Search's filtered paginated-table
+    tabs migrated to native Vue, step 3 of point 15's planned rewrite.**
+    The 3 tabs left out of point 20 because they carry a filter control
+    (Gene/Protein's Orthology — relation: All/Ortholog/Paralog; Gene's
+    Regulators — direction: All/Regulators/Regulated genes; Protein's
+    PPI — min score 0-1000): `PaginatedResultTab.vue` gets an optional
+    `filter` prop (a `<select>` or a number `<input>`, rendered above
+    the nav buttons) rather than a second component. `fetchPage` grows
+    a second `filterValue` argument (backward-compatible: an existing
+    single-argument `fetchPage` from point 20 is still assignable,
+    since a function can always be called with more arguments than it
+    declares). Changing the filter resets to page 0 and refetches;
+    filter state lives in the component itself, reset on every fresh
+    mount — the same page/loading/error ownership point 20 already
+    established, just extended. Matches `lib.js`'s now-removed
+    `renderOrthologyRelationFilter`/`renderRegulatorsDirectionFilter`/
+    `renderPpiMinScoreFilter` exactly (same labels/options); their
+    removal also took `addNavButtons` with it (no caller left once
+    `displayInformation`'s last two wrappers, in `gene.js` and
+    `protein.js`, were removed — confirmed with `grep -w`, which is
+    what tells it apart from `addNavButtonsADVS`, a different, still-
+    live function `search.js`'s keyword search uses).
+    **One behavior change from the legacy version**: the filter values
+    used to be strings on the global `gene`/`protein` objects and
+    survived closing the modal, carrying over to the next entity. The
+    component now resets them on every fresh mount, matching how page
+    state has worked since point 20 — a deliberate simplification, not
+    a gap.
+    **Verified with real clicks, `form_input` for the `<select>`s and
+    real typing for the PPI field**: Gene `AT4G18390`'s Orthology tab —
+    clicked to page 1 (so Previous is visible), switched the relation
+    filter to Ortholog via `form_input`, confirmed via the network
+    panel that the request carries `page=0&relation=ortholog` (filter
+    change resets the page) and that a further Next carries
+    `page=1&relation=ortholog` (pagination and a filter combine
+    correctly, which an earlier verification pass had missed). Protein
+    `Q93V43`'s Orthology tab — a different endpoint
+    (`proteins/orthologs-paralogs/`), opened and filtered the same way,
+    confirmed via the network panel. Regulators: both options checked
+    via `form_input` against the network panel — All→Regulators shows
+    12 rows all tagged "Regulator", and All→Regulated genes carries
+    `direction=regulates`. PPI: typing 1000 into the min-score field
+    shows the empty state with the filter control still visible (not
+    swallowed by the empty-state branch); clearing the field restores
+    all 8 rows. Entity-change reuse: with Paralog selected on Gene
+    `AT4G18390`'s Orthology tab, clicking `(display)` on a paralog row
+    opens a different gene (`AT1G35560`); that gene's own Orthology tab
+    shows its own orthologs with the filter back to All — no filter
+    state leaks across an entity change, the same guarantee point 20
+    already gave for page state.
+    **Pre-existing, confirmed on `main`, not introduced by this step**:
+    the Orthology tab's result table (5 columns, including a free-text
+    Species column) overflows the modal's right edge by about 82px on
+    `AT1G35560`'s paralog-to-all transition — measured identically
+    (`table.getBoundingClientRect().right` minus the modal content's)
+    on `main`'s still-legacy Orthology tab and on this branch, same
+    82px both times, so the filter row this step adds is not the
+    cause; worth a follow-up CSS fix (e.g. an `overflow-x: auto`
+    wrapper) but not blocking.

@@ -1,14 +1,14 @@
 import { createApp, type App } from 'vue';
-import PaginatedResultTab from '@/components/advanced-search/PaginatedResultTab.vue';
+import PaginatedResultTab, { type FilterConfig } from '@/components/advanced-search/PaginatedResultTab.vue';
 
 // Bridges the legacy entity scripts (gene.js, protein.js, pathway.js,
-// ontology.js -- classic scripts, see CLAUDE.md point 15) to the native
-// PaginatedResultTab.vue "island", the same pattern as viewAsGraphBridge.ts.
-// Unlike the single "View as graph" tab, several of these islands can be
-// mounted into the same modal at once (one per migrated tab, e.g. a Gene
-// modal's "Proteins" tab stays mounted while "Orthology" -- still legacy --
-// is the visible one), so apps are tracked by host id rather than as a
-// single instance.
+// ontology.js, qtl.js -- classic scripts, see CLAUDE.md point 15) to the
+// native PaginatedResultTab.vue "island", the same pattern as
+// viewAsGraphBridge.ts. Unlike the single "View as graph" tab, several of
+// these islands can be mounted into the same modal at once (one per
+// migrated tab, e.g. a Gene modal's "Proteins" tab stays mounted while
+// "Publications" -- still legacy -- is the visible one), so apps are
+// tracked by host id rather than as a single instance.
 const mountedApps = new Map<string, App>();
 
 export function unmountPaginatedResultTab(hostId: string): void {
@@ -38,15 +38,16 @@ export function unmountAllPaginatedResultTabs(): void {
  */
 export function mountPaginatedResultTab(
   hostId: string,
-  fetchPage: (page: number) => Promise<Record<string, unknown>[]>,
+  fetchPage: (page: number, filterValue: string) => Promise<Record<string, unknown>[]>,
   entityType: string,
-  pageSize: number
+  pageSize: number,
+  filter?: FilterConfig
 ): void {
   unmountPaginatedResultTab(hostId);
   const host = document.getElementById(hostId);
   if (!host) return;
   host.innerHTML = '';
-  const app = createApp(PaginatedResultTab, { fetchPage, entityType, pageSize });
+  const app = createApp(PaginatedResultTab, { fetchPage, entityType, pageSize, filter });
   app.mount(host);
   mountedApps.set(hostId, app);
 }

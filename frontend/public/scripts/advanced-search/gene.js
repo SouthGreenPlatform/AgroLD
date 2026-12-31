@@ -1,9 +1,5 @@
 var gene = {
   currentPublicationPage: 0,
-  currentOrthologyPage: 0,
-  currentOrthologyRelation: "",
-  currentRegulatorsPage: 0,
-  currentRegulatorsDirection: "",
   uri: "",
   getDescription: function (uri) {
     this.uri = uri;
@@ -32,10 +28,10 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
   },
   addEvents: function () {
     $("#protein").attr("onclick", "invoke('searchProteinsEncodedByGene')");
-    $("#regulators").attr("onclick", "invoke('searchRegulators'," + this.currentRegulatorsPage + ")");
+    $("#regulators").attr("onclick", "invoke('searchRegulators')");
     $("#publication").attr("onclick", "invoke('searchPublications'," + this.currentPublicationPage + ")");
     $("#ontology").attr("onclick", "invoke('searchOntologicalTerms'," + this.currentPublicationPage + ")");
-    $("#orthology").attr("onclick", "invoke('searchOrthologsAndParalogs'," + this.currentOrthologyPage + ")");
+    $("#orthology").attr("onclick", "invoke('searchOrthologsAndParalogs')");
     $("#graphView").attr("onclick", "invoke('callViewAsGraph')");
     $("#expression").attr("onclick", "invoke('viewExpression')");
     $("#moreInfos").attr("onclick", "invoke('searchMoreInformations')");
@@ -50,23 +46,33 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
       return fetchApiJSON("/proteins/encoded-by-gene/?geneId=" + encodeURIComponent(geneId) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page);
     }, type, DEFAULT_PAGE_SIZE);
   },
-  searchRegulators: function (page) {
-    this.currentRegulatorsPage = page;
+  searchRegulators: function () {
+    // Migrated to a native Vue island (CLAUDE.md point 15 continued): the
+    // direction filter (All/Regulators/Regulated genes) is now owned by
+    // the component itself, same as its page/loading/error state.
     var type = "gene"; // regulators/regulated genes are always Gene entities
-    var resultId = "regulatorsResult";
-    displayHoldMessage("#" + resultId);
-    var tthis = this;
-    var url = "/genes/regulators/?geneId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page;
-    if (this.currentRegulatorsDirection) {
-      url += "&direction=" + encodeURIComponent(this.currentRegulatorsDirection);
-    }
-    fetchApiJSON(url)
-      .then(function (rows) {
-        buildResultTable(rows, resultId);
-        tthis.displayInformation(rows, page, resultId, "searchRegulators");
-        processHtmlResult(type);
-        renderRegulatorsDirectionFilter(tthis, resultId);
-      });
+    var geneId = ModalContext.id;
+    mountPaginatedResultTab(
+      "regulatorsResult",
+      function (page, direction) {
+        var url = "/genes/regulators/?geneId=" + encodeURIComponent(geneId) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page;
+        if (direction) {
+          url += "&direction=" + encodeURIComponent(direction);
+        }
+        return fetchApiJSON(url);
+      },
+      type,
+      DEFAULT_PAGE_SIZE,
+      {
+        kind: "select",
+        label: "Show",
+        options: [
+          { value: "", label: "All" },
+          { value: "regulated_by", label: "Regulators" },
+          { value: "regulates", label: "Regulated genes" }
+        ]
+      }
+    );
   },
   viewExpression: function () {
     // URLs redirecting to remote web service displaying the expression of genes in charts
@@ -86,23 +92,33 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
         displayPublications(rows, type + "Result");
       });
   },
-  searchOrthologsAndParalogs: function (page) {
-    this.currentOrthologyPage = page;
+  searchOrthologsAndParalogs: function () {
+    // Migrated to a native Vue island (CLAUDE.md point 15 continued): the
+    // relation filter (All/Ortholog/Paralog) is now owned by the component
+    // itself, same as its page/loading/error state.
     var type = "gene"; // orthologs/paralogs are always Gene entities
-    var resultId = "orthologyResult";
-    displayHoldMessage("#" + resultId);
-    var tthis = this;
-    var url = "/genes/orthologs-paralogs/?geneId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page;
-    if (this.currentOrthologyRelation) {
-      url += "&relation=" + encodeURIComponent(this.currentOrthologyRelation);
-    }
-    fetchApiJSON(url)
-      .then(function (rows) {
-        buildResultTable(rows, resultId);
-        tthis.displayInformation(rows, page, resultId, "searchOrthologsAndParalogs");
-        processHtmlResult(type);
-        renderOrthologyRelationFilter(tthis, resultId);
-      });
+    var geneId = ModalContext.id;
+    mountPaginatedResultTab(
+      "orthologyResult",
+      function (page, relation) {
+        var url = "/genes/orthologs-paralogs/?geneId=" + encodeURIComponent(geneId) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page;
+        if (relation) {
+          url += "&relation=" + encodeURIComponent(relation);
+        }
+        return fetchApiJSON(url);
+      },
+      type,
+      DEFAULT_PAGE_SIZE,
+      {
+        kind: "select",
+        label: "Relation",
+        options: [
+          { value: "", label: "All" },
+          { value: "ortholog", label: "Ortholog" },
+          { value: "paralog", label: "Paralog" }
+        ]
+      }
+    );
   },
   searchOntologicalTerms: function () {
     // get Gene Ontology annotations from Gramene, merged with AgroLD's own
@@ -132,12 +148,6 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
           $("#moreInfosResult ul").append('<li><a href="' + rows[i].link + '" target="_blank">' + rows[i].link + '</a></li>');
         }
       });
-  },
-  displayInformation: function (rows, page, where, functionName) {
-    var nbResults = rows.length;
-    var previousBtnId = "previousPage";
-    var nextBtnId = "nextPage";
-    addNavButtons(nbResults, page, where, previousBtnId, nextBtnId, String(functionName));
   },
   html: '<nav id="genePage" class="nav nav-tabs flex-column flex-sm-row advs">\
                    <div id="proteinContainer">\

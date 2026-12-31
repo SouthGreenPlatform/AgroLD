@@ -1,10 +1,32 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue';
 
+interface SelectFilterConfig {
+  kind: 'select';
+  label: string;
+  options: { value: string; label: string }[];
+}
+
+interface NumberFilterConfig {
+  kind: 'number';
+  label: string;
+  min?: number;
+  max?: number;
+  step?: number;
+}
+
+export type FilterConfig = SelectFilterConfig | NumberFilterConfig;
+
 const props = defineProps<{
-  fetchPage: (page: number) => Promise<Record<string, unknown>[]>;
+  // A second, optional argument carries the current filter value
+  // ('' when there is no filter) -- declaring it here keeps every
+  // existing single-argument fetchPage (the unfiltered tabs from point
+  // 20) assignable as-is: a function can always be called with more
+  // arguments than it declares.
+  fetchPage: (page: number, filterValue: string) => Promise<Record<string, unknown>[]>;
   entityType: string;
   pageSize: number;
+  filter?: FilterConfig;
 }>();
 
 const rows = ref<Record<string, unknown>[]>([]);
@@ -12,6 +34,7 @@ const columns = ref<string[]>([]);
 const page = ref(0);
 const loading = ref(true);
 const error = ref('');
+const filterValue = ref('');
 
 // Guards against a page's response arriving after a newer page was
 // requested (fast double-click on Next) or after the component unmounted.
@@ -40,7 +63,7 @@ async function load(targetPage: number): Promise<void> {
   page.value = targetPage;
   const thisRequest = ++requestId;
   try {
-    const result = await props.fetchPage(targetPage);
+    const result = await props.fetchPage(targetPage, filterValue.value);
     if (!alive || thisRequest !== requestId) return;
     // Union of keys across rows: flatten_bindings omits an unbound
     // variable's key entirely, so a sparse first row must not decide the
@@ -70,6 +93,11 @@ function cellText(value: unknown): string {
   return value === null || value === undefined ? '' : String(value);
 }
 
+function onFilterInput(value: string): void {
+  filterValue.value = value;
+  load(0);
+}
+
 onMounted(() => load(0));
 onBeforeUnmount(() => {
   alive = false;
@@ -78,6 +106,29 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="paginated-result-tab">
+    <div v-if="filter" class="filter-control">
+      <label class="filter-label">{{ filter.label }}: </label>
+      <select
+        v-if="filter.kind === 'select'"
+        class="form-control"
+        style="width:auto;display:inline-block;"
+        :value="filterValue"
+        @change="onFilterInput(($event.target as HTMLSelectElement).value)"
+      >
+        <option v-for="opt in filter.options" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+      </select>
+      <input
+        v-else
+        type="number"
+        class="form-control"
+        style="width:100px;display:inline-block;"
+        :min="filter.min"
+        :max="filter.max"
+        :step="filter.step"
+        :value="filterValue"
+        @change="onFilterInput(($event.target as HTMLInputElement).value)"
+      />
+    </div>
     <!-- Shown whenever a page is loaded, even an empty or failed one, so a
          page with zero rows (or a transient error) still leaves a way back
          to the previous page instead of stranding the user. -->
@@ -141,6 +192,14 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.filter-control {
+  margin-bottom: 10px;
+}
+
+.filter-label {
+  margin-right: 8px;
+}
+
 .sparql-link {
   text-decoration: none;
   color: #00B5AD;
