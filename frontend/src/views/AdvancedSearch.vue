@@ -72,9 +72,12 @@ const variables = `
   // plugins (qtip/cxtmenu/the cytoscape plugin), so both loads, and the
   // jQuery conflict they caused, are simply removed rather than patched
   // again.
+  // knetmaps_adaptator.js itself (the KnetmapsAdaptator class) is gone
+  // too, step 4 of the same point 15 migration: every entity script's
+  // callViewAsGraph() now calls mountViewAsGraphTab() (useConceptGraph.ts,
+  // a TS port of that same class, with no jQuery/window.* dependency).
   await addPlugin("/scripts/lib.js", variables);
   await addPlugin("/scripts/search.js");
-  await addPlugin("/scripts/knetmaps_adaptator.js");
   await addPlugin("/scripts/jquery.dataTables.min.js");
   await addPlugin("/scripts/advanced-search/gene.js");
   await addPlugin("/scripts/advanced-search/ontology.js");
