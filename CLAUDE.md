@@ -846,7 +846,8 @@ via `python-dotenv` in `config/settings.py`).
     guard, which the legacy code had no equivalent of (a slow page could
     overwrite a faster later one).
     **Bug found by an advisor review before merging, not by manual
-    testing — fixed before the first commit landed**: an empty page
+    testing — fixed in a follow-up commit (`31d9a35`) before anything
+    was pushed**: an empty page
     (a total that's an exact multiple of the page size) or a failed
     fetch rendered no nav buttons at all, stranding the user with no
     way back to the previous page — legacy `addNavButtons` always kept
@@ -943,17 +944,20 @@ via `python-dotenv` in `config/settings.py`).
     component now resets them on every fresh mount, matching how page
     state has worked since point 20 — a deliberate simplification, not
     a gap.
-    **Verified with real clicks and `form_input`** (not synthetic DOM
-    `change` events, used in an earlier, less rigorous pass): Gene
-    `AT4G18390`'s Orthology tab — clicked to page 1 (so Previous is
-    visible), switched the relation filter to Ortholog, confirmed via
-    the network panel that the request carries `page=0&relation=
-    ortholog` (filter change resets the page) and that a further Next
-    carries `page=1&relation=ortholog` (pagination and a filter combine
+    **Verified with real clicks, `form_input` for the `<select>`s and
+    real typing for the PPI field**: Gene `AT4G18390`'s Orthology tab —
+    clicked to page 1 (so Previous is visible), switched the relation
+    filter to Ortholog via `form_input`, confirmed via the network
+    panel that the request carries `page=0&relation=ortholog` (filter
+    change resets the page) and that a further Next carries
+    `page=1&relation=ortholog` (pagination and a filter combine
     correctly, which an earlier verification pass had missed). Protein
     `Q93V43`'s Orthology tab — a different endpoint
     (`proteins/orthologs-paralogs/`), opened and filtered the same way,
-    confirmed via the network panel. PPI: setting min score to 1000
+    confirmed via the network panel. Regulators: both options checked
+    via `form_input` against the network panel — All→Regulators shows
+    12 rows all tagged "Regulator", and All→Regulated genes carries
+    `direction=regulates`. PPI: typing 1000 into the min-score field
     shows the empty state with the filter control still visible (not
     swallowed by the empty-state branch); clearing the field restores
     all 8 rows. Entity-change reuse: with Paralog selected on Gene
@@ -962,11 +966,12 @@ via `python-dotenv` in `config/settings.py`).
     shows its own orthologs with the filter back to All — no filter
     state leaks across an entity change, the same guarantee point 20
     already gave for page state.
-    **Pre-existing, not introduced by this step**: the Orthology tab's
-    result table (5 columns, including a free-text Species column)
-    renders a few pixels wider than the modal on some rows — not caused
-    by the new filter row (untouched table/column CSS) and not
-    reproduced on an already-migrated unfiltered tab with similar
-    column count (Protein's Ontology tab) in the same session, so
-    likely content-width-dependent rather than a regression; worth a
-    follow-up look but not blocking.
+    **Pre-existing, confirmed on `main`, not introduced by this step**:
+    the Orthology tab's result table (5 columns, including a free-text
+    Species column) overflows the modal's right edge by about 82px on
+    `AT1G35560`'s paralog-to-all transition — measured identically
+    (`table.getBoundingClientRect().right` minus the modal content's)
+    on `main`'s still-legacy Orthology tab and on this branch, same
+    82px both times, so the filter row this step adds is not the
+    cause; worth a follow-up CSS fix (e.g. an `overflow-x: auto`
+    wrapper) but not blocking.
