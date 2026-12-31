@@ -34,3 +34,5 @@ log.txt
 *.tsbuildinfo
 .github_token
 old-dist
+
+.env
