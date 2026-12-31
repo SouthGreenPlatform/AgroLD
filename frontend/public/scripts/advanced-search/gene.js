@@ -1,5 +1,4 @@
 var gene = {
-  currentProteinPage: 0,
   currentPublicationPage: 0,
   currentOrthologyPage: 0,
   currentOrthologyRelation: "",
@@ -32,7 +31,7 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
     });
   },
   addEvents: function () {
-    $("#protein").attr("onclick", "invoke('searchProteinsEncodedByGene'," + this.currentProteinPage + ")");
+    $("#protein").attr("onclick", "invoke('searchProteinsEncodedByGene')");
     $("#regulators").attr("onclick", "invoke('searchRegulators'," + this.currentRegulatorsPage + ")");
     $("#publication").attr("onclick", "invoke('searchPublications'," + this.currentPublicationPage + ")");
     $("#ontology").attr("onclick", "invoke('searchOntologicalTerms'," + this.currentPublicationPage + ")");
@@ -41,18 +40,15 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
     $("#expression").attr("onclick", "invoke('viewExpression')");
     $("#moreInfos").attr("onclick", "invoke('searchMoreInformations')");
   },
-  searchProteinsEncodedByGene: function (page) {
-    this.currentProteinPage = page;
+  searchProteinsEncodedByGene: function () {
+    // Migrated to a native Vue island (CLAUDE.md point 15 continued): the
+    // component owns its own page/loading/error state, so no more
+    // buildResultTable()/processHtmlResult()/addNavButtons() here.
     var type = "protein";
-    displayHoldMessage("#" + type + "Result");
-    var tthis = this;
-    fetchApiJSON("/proteins/encoded-by-gene/?geneId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page)
-      .then(function (rows) {
-        var resultId = type + "Result";
-        buildResultTable(rows, resultId);
-        tthis.displayInformation(rows, page, resultId, "searchProteinsEncodedByGene");
-        processHtmlResult(type);
-      });
+    var geneId = ModalContext.id;
+    mountPaginatedResultTab("proteinResult", function (page) {
+      return fetchApiJSON("/proteins/encoded-by-gene/?geneId=" + encodeURIComponent(geneId) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page);
+    }, type, DEFAULT_PAGE_SIZE);
   },
   searchRegulators: function (page) {
     this.currentRegulatorsPage = page;

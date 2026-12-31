@@ -1,8 +1,4 @@
 var ontology = {
-    currentParentPage : 0,
-    currentChildrenPage : 0,
-    currentProteinPage : 0,
-    currentQtlPage : 0,
     id:'',
     html:'<nav id="ontologyPage" class="nav nav-tabs flex-column flex-sm-row advs">\
             <div id="parentContainer">\
@@ -53,71 +49,38 @@ BIND(REPLACE(?localname, \"_\", \":\") as ?Id).}';
         });
     },
     addEvents : function() {
-        $("#parent").attr("onclick", "invoke('searchParentById'," + this.currentParentPage + ")");
-        $("#children").attr("onclick", "invoke('searchChildrenById'," + this.currentChildrenPage+ ")");
-        $("#protein").attr("onclick", "invoke('searchProteinIdAssociatedWithOntoId'," + this.currentProteinPage+ ")");
-        $("#qtl").attr("onclick", "invoke('searchQtlsIdAssociatedWithOntoId'," + this.currentQtlPage+ ")");
+        $("#parent").attr("onclick", "invoke('searchParentById')");
+        $("#children").attr("onclick", "invoke('searchChildrenById')");
+        $("#protein").attr("onclick", "invoke('searchProteinIdAssociatedWithOntoId')");
+        $("#qtl").attr("onclick", "invoke('searchQtlsIdAssociatedWithOntoId')");
         $("#graphView").attr("onclick", "invoke('callViewAsGraph')");
     },
         callViewAsGraph: function () {
             mountViewAsGraphTab(this.uri, "graphViewResult");
         },
-    searchParentById : function(page) {
-        this.currentParentPage = page;
-        var type = "parent";
-        displayHoldMessage("#" + type + "Result");
-        var tthis = this;
-        fetchApiJSON("/ontologies/terms/parents/?id=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page)
-            .then(function (rows) {
-                var resultId = type + "Result";
-                buildResultTable(rows, resultId);
-                tthis.displayInformation(rows, page, resultId, "searchParentById");
-                processHtmlResult("ontology");
-            });
+    searchParentById : function() {
+        // Migrated to a native Vue island (CLAUDE.md point 15 continued).
+        var id = ModalContext.id;
+        mountPaginatedResultTab("parentResult", function (page) {
+            return fetchApiJSON("/ontologies/terms/parents/?id=" + encodeURIComponent(id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page);
+        }, "ontology", DEFAULT_PAGE_SIZE);
     },
-    searchChildrenById : function(page) {
-        this.currentChildrenPage = page;
-        var type = "children";
-        displayHoldMessage("#" + type + "Result");
-        var tthis = this;
-        fetchApiJSON("/ontologies/terms/children/?id=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page)
-            .then(function (rows) {
-                var resultId = type + "Result";
-                buildResultTable(rows, resultId);
-                tthis.displayInformation(rows, page, resultId, "searchChildrenById");
-                processHtmlResult("ontology");
-            });
+    searchChildrenById : function() {
+        var id = ModalContext.id;
+        mountPaginatedResultTab("childrenResult", function (page) {
+            return fetchApiJSON("/ontologies/terms/children/?id=" + encodeURIComponent(id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page);
+        }, "ontology", DEFAULT_PAGE_SIZE);
     },
-    searchQtlsIdAssociatedWithOntoId : function(page) {
-        this.currentQtlPage = page;
-        var type = "qtl";
-        displayHoldMessage("#" + type + "Result");
-        var tthis = this;
-        fetchApiJSON("/qtls/id-associated-with-onto-id/?ontoId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page)
-            .then(function (rows) {
-                var resultId = type + "Result";
-                buildResultTable(rows, resultId);
-                tthis.displayInformation(rows, page, resultId, "searchQtlsIdAssociatedWithOntoId");
-                processHtmlResult(type);
-            });
+    searchQtlsIdAssociatedWithOntoId : function() {
+        var id = ModalContext.id;
+        mountPaginatedResultTab("qtlResult", function (page) {
+            return fetchApiJSON("/qtls/id-associated-with-onto-id/?ontoId=" + encodeURIComponent(id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page);
+        }, "qtl", DEFAULT_PAGE_SIZE);
     },
-    searchProteinIdAssociatedWithOntoId: function(page) {
-        this.currentProteinPage = page;
-        var type = "protein";
-        displayHoldMessage("#" + type + "Result");
-        var tthis = this;
-        fetchApiJSON("/proteins/associated-with-onto-id/?ontoId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page)
-            .then(function (rows) {
-                var resultId = type + "Result";
-                buildResultTable(rows, resultId);
-                tthis.displayInformation(rows, page, resultId, "searchProteinIdAssociatedWithOntoId");
-                processHtmlResult(type);
-            });
-    },
-    displayInformation: function(rows, page, where, functionName) {
-        var nbResults = rows.length;
-        var previousBtnId = "previousPage";
-        var nextBtnId = "nextPage";
-        addNavButtons(nbResults, page, where, previousBtnId, nextBtnId, String(functionName));
+    searchProteinIdAssociatedWithOntoId: function() {
+        var id = ModalContext.id;
+        mountPaginatedResultTab("proteinResult", function (page) {
+            return fetchApiJSON("/proteins/associated-with-onto-id/?ontoId=" + encodeURIComponent(id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page);
+        }, "protein", DEFAULT_PAGE_SIZE);
     },
 };

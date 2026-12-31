@@ -551,13 +551,12 @@ via `python-dotenv` in `config/settings.py`).
     `window.*` globals, Vue-managed DOM instead of direct jQuery calls,
     standard CSS instead of Bootstrap v4 data-API wiring) is the
     planned way to retire this whole bridge layer, but as its own
-    separate, planned effort — scope includes the keyword form, the
-    paginated result table, and the remaining 6 modal tabs (Proteins,
-    Pathways, Publications, Terms associated, Expression, See also; the
-    7th, "View as graph", was migrated 2026-12-31, see point 19), with
-    the SPARQL Editor handoff (point 12, `(in Sparql)`) as the
-    highest-risk remaining part to reimplement without a feature-parity
-    regression.
+    separate, planned effort — scope includes the keyword form and the
+    tabs still legacy after points 19 and 20 (Orthology, Regulators,
+    PPI, Publications, Gene's "Terms associated", Expression, See
+    also), with the SPARQL Editor handoff (point 12, `(in Sparql)`) as
+    the highest-risk remaining part to reimplement without a
+    feature-parity regression.
 16. **✅ Added (2026-12-28) — SparqlEditor "Graph" tab, reusing point
     13's cytoscape.js integration.** `conceptGraph.ts` now exports a
     shared `mountGraph()` helper used by both `renderConceptGraph`
@@ -808,3 +807,111 @@ via `python-dotenv` in `config/settings.py`).
     bridged through `window.ModalContext`/`window.SearchContext` (point
     12) — this migration only retired the "View as graph" tab and its
     now-dead rendering dependency, not the bridge layer itself.
+20. **✅ Added (2026-12-31) — Advanced Search's unfiltered paginated-table
+    tabs migrated to native Vue, step 2 of point 15's planned rewrite.**
+    About 14 of the remaining tabs share one shape: fetch a page →
+    render a table → decorate it with `(display)`/`(Visualize)`/`(in
+    Sparql)` links (the same contract `lib.js`'s `buildResultTable()` +
+    `processHtmlResult()` + `addNavButtons()` trio implements). This
+    step covers only the *unfiltered* ones: Gene→Proteins,
+    Protein→Gene/Ontology, Pathway→Participating genes,
+    Ontology→Parents/Children/Proteins associated/QTL associated,
+    QTL→Protein associations/Ontology associations. Orthology/
+    Regulators/PPI (relation/direction/score filter dropdowns),
+    Publications (custom list rendering), Gene's "Terms associated"
+    (`simpleDataDisplay`, unpaginated), Expression (static links) and
+    See also (custom list) are left legacy, for a later step —
+    deliberately scoped out by an advisor review before implementation
+    started, rather than migrated tab-by-tab the way "View as graph"
+    was. QTL's own two tabs return "No results found." for any real
+    QTL (pre-existing: `proteins/dao.py:get_proteins_associated_with_qtl`
+    and `ontologies/dao.py:get_onto_terms_associated_with_qtl` build a
+    `qtl:<gramene.qtl/{id}>` IRI that doesn't match any real QTL, which
+    actually resolves under `qtaro.qtl/{id}` — already flagged as
+    unverified/out of scope in those files' own comments) — migrated
+    anyway rather than left out, so the empty state is at least
+    rendered correctly instead of being untested.
+    New `PaginatedResultTab.vue` owns its own page/loading/error state
+    (no more global `currentXPage` leaking from one entity to the
+    next — a deliberate improvement, not just a port) and renders
+    `(display)`/`(Visualize)` in column 1 and `(in Sparql)` right after
+    the URI/IRI cell, matching `processHtmlResult()`'s exact DOM shape
+    (`class="mdpre"`, same id/name/href) so the existing `.mdpre` click
+    delegate (`AdvancedSearchModal.vue:onDisplayClick`) and the SPARQL
+    Editor handoff need no change at all. Columns are the union of keys
+    across all fetched rows, not just the first row's — `flatten_bindings`
+    omits an unbound variable's key entirely, so a sparse first row must
+    not decide the column set (the same class of bug as point 18's
+    `processDescribe` fix). A stale response (fast double-click on
+    Next, or a tab switched away mid-fetch) is ignored via a request-id
+    guard, which the legacy code had no equivalent of (a slow page could
+    overwrite a faster later one).
+    **Bug found by an advisor review before merging, not by manual
+    testing — fixed before the first commit landed**: an empty page
+    (a total that's an exact multiple of the page size) or a failed
+    fetch rendered no nav buttons at all, stranding the user with no
+    way back to the previous page — legacy `addNavButtons` always kept
+    Previous visible. Fixed by always rendering the top nav once a page
+    has loaded (even an empty or failed one), and by adding a Retry
+    button to the error state. Verified deterministically (not easy to
+    trigger from real data) by calling `window.mountPaginatedResultTab`
+    directly with a fake `fetchPage` returning 30 rows, then an empty
+    array, then a rejected promise: Next→Previous worked both ways
+    including on the empty page, and Retry recovered from the
+    simulated failure.
+    New `paginatedResultTabBridge.ts`
+    mirrors `viewAsGraphBridge.ts`'s mount/unmount pattern, but tracks
+    apps in a `Map<hostId, App>` rather than a single instance: unlike
+    the one "View as graph" tab, several of these islands can coexist
+    in one modal (e.g. a migrated "Proteins" tab stays mounted in the
+    DOM, just hidden, while a still-legacy "Orthology" tab is the
+    visible one). `AdvancedSearchModal.vue` unmounts all of them in
+    `initModalContent()`/`onModalHidden()`, alongside the existing
+    `unmountViewAsGraphTab()` call.
+    **Verified with real clicks**, chained entirely through the app's
+    own real links rather than DOM injection (unlike point 19's Ontology
+    test, this time the chain itself provided a path in): Gene
+    `AT4G18390`→Proteins (1 row) → `(display)` on its one row opens
+    Protein `Q93V43`'s own modal, whose "is encoded by" tab (also
+    migrated) renders correctly and whose Ontology tab (14 rows) lists
+    `GO:0005634` among them → `(display)` on that row opens the
+    Ontology modal for `GO:0005634` ("nucleus") itself: its Parents and
+    Children tabs correctly show an empty state (no crash), its "QTL
+    associated" tab likewise (0 real rows for this term), and its
+    "Proteins associated" tab (at least 500 rows — `MAX_PAGE_SIZE`
+    capped the exploratory `curl`, the real total is unknown) exercises
+    real pagination both directions (Next from page 0 to page 1, then
+    Previous back to page 0, each page showing different rows) against
+    the live production SPARQL endpoint; `(in Sparql)` from inside a
+    migrated table opens `/sparql-editor` with the expected `?property
+    ?hasValue ?isValueOf` query pre-filled; a still-legacy tab
+    (Orthology) opened right after a migrated one renders normally,
+    confirming no collision with `processHtmlResult()` (which only
+    touches the one `table.resultsTable` missing the `complete` class
+    — the migrated component renders with that class already present,
+    so legacy tabs never see it as a target); closing the modal and
+    opening a different entity (QTL `210` closed, then Gene
+    `AT4G18390` opened) starts fresh at page 0, exercising
+    `onModalHidden`'s `unmountAllPaginatedResultTabs()` call; QTL `210`
+    (found via a keyword search, since QTL id search itself doesn't
+    accept the `qtaro.qtl/` prefix) shows "No results found." on both
+    its migrated tabs, matching the known IRI-mismatch bug above, not a
+    new crash.
+    **Correcting an initial, untested claim**: clicking an
+    already-active migrated tab again does not remount it.
+    `AdvancedSearchModal.vue`'s `initModalEvent()` clears a nav-link's
+    `onclick` after its first use, so only the very first click on a
+    given tab ever calls its `searchX`/mounts the island — a later
+    click on the same tab just shows the already-mounted DOM again via
+    CSS (this is true of every tab, legacy or migrated, not something
+    this step changed). The island therefore keeps its page across
+    tab switches within one modal session, which is harmless and
+    arguably better than a legacy full reset.
+    **Not verified**: Pathway→Participating genes, for the same
+    pre-existing reason as point 19's Pathway gap (zero Pathway-typed
+    entities in the live store).
+    **Remaining scope, updated**: the keyword form, the filtered tabs
+    (Orthology/Regulators/PPI), Publications, Gene's "Terms associated",
+    Expression, See also, and the SPARQL Editor handoff (`(in Sparql)`,
+    already matched exactly by this step but not migrated off the
+    `.mdpre`/legacy-link mechanism itself) are still legacy.

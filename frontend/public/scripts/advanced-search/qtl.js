@@ -1,6 +1,4 @@
 var qtl = {
-    currentProteinPage: 0,
-    currentOntologyPage: 0,
     html: '<nav id="qtlPage" class="nav nav-tabs flex-column flex-sm-row advs">\
                 <div id="proteinContainer">\
                     <span id="proteinPageBtns" class="pageNavBtns"><a class="flex-sm-fill text-sm-center nav-link active o-parentResult" href="javascript:void(0)" id="protein">Protein associations</a></span>\
@@ -43,43 +41,31 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
         });
     },
     addEvents: function () {
-        $("#protein").attr("onclick", "invoke('searchProteinsAssociatedWithQtl'," + this.currentProteinPage + ")");
-        $("#ontology").attr("onclick", "invoke('searchOntologyTermsAssociatedWithQtl'," + this.currentOntologyPage + ")");
+        $("#protein").attr("onclick", "invoke('searchProteinsAssociatedWithQtl')");
+        $("#ontology").attr("onclick", "invoke('searchOntologyTermsAssociatedWithQtl')");
         $("#graphView").attr("onclick", "invoke('callViewAsGraph')");
     },
     callViewAsGraph: function () {
         mountViewAsGraphTab(this.uri, "graphViewResult");
     },
-    searchProteinsAssociatedWithQtl: function (page) {
-        this.currentProteinPage = page;
-        var type = "protein";
-        displayHoldMessage("#" + type + "Result");
-        var tthis = this;
-        fetchApiJSON("/proteins/associated-with-qtl/?qtlId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page)
-            .then(function (rows) {
-                var resultId = type + "Result";
-                buildResultTable(rows, resultId);
-                tthis.displayInformation(rows, page, resultId, "searchProteinsAssociatedWithQtl");
-                processHtmlResult(type);
-            });
+    // Migrated to a native Vue island (CLAUDE.md point 20), like the other
+    // unfiltered paginated tabs -- both return "No results found." for any
+    // real QTL id, a pre-existing data issue, not a migration regression:
+    // these DAO queries build a qtl:<gramene.qtl/{id}> IRI
+    // (proteins/dao.py:get_proteins_associated_with_qtl,
+    // ontologies/dao.py:get_onto_terms_associated_with_qtl), but every real
+    // QTL in this app resolves under purl.agrold.org/resource/qtaro.qtl/{id}
+    // instead.
+    searchProteinsAssociatedWithQtl: function () {
+        var qtlId = ModalContext.id;
+        mountPaginatedResultTab("proteinResult", function (page) {
+            return fetchApiJSON("/proteins/associated-with-qtl/?qtlId=" + encodeURIComponent(qtlId) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page);
+        }, "protein", DEFAULT_PAGE_SIZE);
     },
-    searchOntologyTermsAssociatedWithQtl: function (page) {
-        this.currentOntologyPage = page;
-        var type = "ontology";
-        displayHoldMessage("#" + type + "Result");
-        var tthis = this;
-        fetchApiJSON("/ontologies/terms/associated-with-qtl/?qtlId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page)
-            .then(function (rows) {
-                var resultId = type + "Result";
-                buildResultTable(rows, resultId);
-                tthis.displayInformation(rows, page, resultId, "searchOntologyTermsAssociatedWithQtl");
-                processHtmlResult(type);
-            });
-    },
-    displayInformation: function (rows, page, where, functionName) {
-        var nbResults = rows.length;
-        var previousBtnId = "previousPage";
-        var nextBtnId = "nextPage";
-        addNavButtons(nbResults, page, where, previousBtnId, nextBtnId, String(functionName));
+    searchOntologyTermsAssociatedWithQtl: function () {
+        var qtlId = ModalContext.id;
+        mountPaginatedResultTab("ontologyResult", function (page) {
+            return fetchApiJSON("/ontologies/terms/associated-with-qtl/?qtlId=" + encodeURIComponent(qtlId) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page);
+        }, "ontology", DEFAULT_PAGE_SIZE);
     }
 };

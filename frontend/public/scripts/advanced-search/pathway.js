@@ -1,5 +1,4 @@
 var pathway = {
-    currentGenePage: 0,
     html: '<nav id="pathwayPage" class="nav nav-tabs flex-column flex-sm-row advs">\
                 <div id="geneContainer">\
                     <span id="genePageBtns" class="pageNavBtns">\
@@ -38,29 +37,18 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', \"\") AS ?Id)\
         });
     },
     addEvents: function () {
-        $("#gene").attr("onclick", "invoke('searchParticipatingGenes'," + this.currentGenePage + ")");
+        $("#gene").attr("onclick", "invoke('searchParticipatingGenes')");
         $("#graphView").attr("onclick", "invoke('callViewAsGraph')");
     },
     callViewAsGraph: function () {
         mountViewAsGraphTab(this.uri, "graphViewResult");
     },
-    searchParticipatingGenes: function (page) {
-        this.currentGenePage = page;
+    searchParticipatingGenes: function () {
+        // Migrated to a native Vue island (CLAUDE.md point 15 continued).
         var type = "gene";
-        displayHoldMessage("#" + type + "Result");
-        var tthis = this;
-        fetchApiJSON("/genes/participating-in-pathway/?pathwayId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page)
-            .then(function (rows) {
-                var resultId = type + "Result";
-                buildResultTable(rows, resultId);
-                tthis.displayInformation(rows, page, resultId, "searchParticipatingGenes");
-                processHtmlResult(type);
-            });
-    },
-    displayInformation: function (rows, page, where, functionName) {
-        var nbResults = rows.length;
-        var previousBtnId = "previousPage";
-        var nextBtnId = "nextPage";
-        addNavButtons(nbResults, page, where, previousBtnId, nextBtnId, String(functionName));
+        var pathwayId = ModalContext.id;
+        mountPaginatedResultTab("geneResult", function (page) {
+            return fetchApiJSON("/genes/participating-in-pathway/?pathwayId=" + encodeURIComponent(pathwayId) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page);
+        }, type, DEFAULT_PAGE_SIZE);
     }
 };
