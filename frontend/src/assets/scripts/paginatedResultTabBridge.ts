@@ -1,14 +1,18 @@
 import { createApp, type App } from 'vue';
 import PaginatedResultTab, { type FilterConfig } from '@/components/advanced-search/PaginatedResultTab.vue';
+import PublicationsTab from '@/components/advanced-search/PublicationsTab.vue';
 
 // Bridges the legacy entity scripts (gene.js, protein.js, pathway.js,
 // ontology.js, qtl.js -- classic scripts, see CLAUDE.md point 15) to the
-// native PaginatedResultTab.vue "island", the same pattern as
-// viewAsGraphBridge.ts. Unlike the single "View as graph" tab, several of
-// these islands can be mounted into the same modal at once (one per
-// migrated tab, e.g. a Gene modal's "Proteins" tab stays mounted while
-// "Publications" -- still legacy -- is the visible one), so apps are
-// tracked by host id rather than as a single instance.
+// native PaginatedResultTab.vue/PublicationsTab.vue "islands", the same
+// pattern as viewAsGraphBridge.ts. Unlike the single "View as graph" tab,
+// several of these islands can be mounted into the same modal at once (one
+// per migrated tab, e.g. a Gene modal's "Proteins" tab stays mounted while
+// "Terms associated" -- still legacy -- is the visible one), so apps are
+// tracked by host id rather than as a single instance. Publications shares
+// this same map/unmount mechanism rather than getting its own bridge file,
+// since its row shape (a citation list, not a generic entity table) is the
+// only thing that differs -- mount/unmount bookkeeping is identical.
 const mountedApps = new Map<string, App>();
 
 export function unmountPaginatedResultTab(hostId: string): void {
@@ -48,6 +52,25 @@ export function mountPaginatedResultTab(
   if (!host) return;
   host.innerHTML = '';
   const app = createApp(PaginatedResultTab, { fetchPage, entityType, pageSize, filter });
+  app.mount(host);
+  mountedApps.set(hostId, app);
+}
+
+/**
+ * Mounts the Publications citation list into the element with id `hostId`.
+ * Shares unmountPaginatedResultTab/unmountAllPaginatedResultTabs with
+ * mountPaginatedResultTab (same `mountedApps` map) -- same mount/unmount
+ * bookkeeping, different row rendering (see PublicationsTab.vue).
+ */
+export function mountPublicationsTab(
+  hostId: string,
+  fetchPublications: () => Promise<Record<string, unknown>[]>
+): void {
+  unmountPaginatedResultTab(hostId);
+  const host = document.getElementById(hostId);
+  if (!host) return;
+  host.innerHTML = '';
+  const app = createApp(PublicationsTab, { fetchPublications });
   app.mount(host);
   mountedApps.set(hostId, app);
 }

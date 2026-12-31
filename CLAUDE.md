@@ -552,10 +552,10 @@ via `python-dotenv` in `config/settings.py`).
     standard CSS instead of Bootstrap v4 data-API wiring) is the
     planned way to retire this whole bridge layer, but as its own
     separate, planned effort — scope includes the keyword form and the
-    tabs still legacy after points 19, 20 and 21 (Publications, Gene's
-    "Terms associated", Expression, See also), with the SPARQL Editor
-    handoff (point 12, `(in Sparql)`) as the highest-risk remaining
-    part to reimplement without a feature-parity regression.
+    tabs still legacy after points 19, 20, 21 and 22 (Gene's "Terms
+    associated", Expression, See also), with the SPARQL Editor handoff
+    (point 12, `(in Sparql)`) as the highest-risk remaining part to
+    reimplement without a feature-parity regression.
 16. **✅ Added (2026-12-28) — SparqlEditor "Graph" tab, reusing point
     13's cytoscape.js integration.** `conceptGraph.ts` now exports a
     shared `mountGraph()` helper used by both `renderConceptGraph`
@@ -910,12 +910,12 @@ via `python-dotenv` in `config/settings.py`).
     **Not verified**: Pathway→Participating genes, for the same
     pre-existing reason as point 19's Pathway gap (zero Pathway-typed
     entities in the live store).
-    **Remaining scope, updated**: the keyword form, Publications,
-    Gene's "Terms associated", Expression, See also, and the SPARQL
-    Editor handoff (`(in Sparql)`, already matched exactly by this step
-    but not migrated off the `.mdpre`/legacy-link mechanism itself) are
-    still legacy. The filtered tabs (Orthology/Regulators/PPI) are
-    migrated in point 21.
+    **Remaining scope, updated**: the keyword form, Gene's "Terms
+    associated", Expression, See also, and the SPARQL Editor handoff
+    (`(in Sparql)`, already matched exactly by this step but not
+    migrated off the `.mdpre`/legacy-link mechanism itself) are still
+    legacy. The filtered tabs (Orthology/Regulators/PPI) are migrated
+    in point 21; Publications in point 22.
 21. **✅ Added (2026-12-31) — Advanced Search's filtered paginated-table
     tabs migrated to native Vue, step 3 of point 15's planned rewrite.**
     The 3 tabs left out of point 20 because they carry a filter control
@@ -954,10 +954,11 @@ via `python-dotenv` in `config/settings.py`).
     correctly, which an earlier verification pass had missed). Protein
     `Q93V43`'s Orthology tab — a different endpoint
     (`proteins/orthologs-paralogs/`), opened and filtered the same way,
-    confirmed via the network panel. Regulators: both options checked
-    via `form_input` against the network panel — All→Regulators shows
-    12 rows all tagged "Regulator", and All→Regulated genes carries
-    `direction=regulates`. PPI: typing 1000 into the min-score field
+    confirmed via the network panel. Regulators: All→Regulators was
+    checked with a dispatched `change` event and a screenshot (12 rows,
+    all tagged "Regulator"); All→Regulated genes was checked later with
+    `form_input` against the network panel, confirming `direction=
+    regulates`. PPI: typing 1000 into the min-score field
     shows the empty state with the filter control still visible (not
     swallowed by the empty-state branch); clearing the field restores
     all 8 rows. Entity-change reuse: with Paralog selected on Gene
@@ -975,3 +976,79 @@ via `python-dotenv` in `config/settings.py`).
     82px both times, so the filter row this step adds is not the
     cause; worth a follow-up CSS fix (e.g. an `overflow-x: auto`
     wrapper) but not blocking.
+22. **✅ Added (2026-12-31) — Advanced Search's Publications tab
+    migrated to native Vue, step 4 of point 15's planned rewrite.**
+    Gene and Protein's Publications tab (`lib.js`'s now-removed
+    `displayPublications()`, a numbered citation list) gets its own
+    `PublicationsTab.vue` rather than reusing `PaginatedResultTab.vue`
+    (point 20/21): a publication isn't an AgroLD graph entity — no
+    URI/IRI column, no `(display)`/`(Visualize)`/`(in Sparql)` links,
+    just author/title/journal/year and a DOI link.
+    **No pagination at all, for either entity type, and deliberately
+    so**: `genes/publications/` (`genes/dao.py:get_publications_of_gene_by_id`)
+    takes `page`/`pageSize` and applies `LIMIT`/`OFFSET` in its SPARQL,
+    but the query has no `ORDER BY`, and the raw `?pub` rows are then
+    deduped by extracted PMID, batch-enriched through a single
+    EuropePMC request, and year-sorted *after* that — all per page, so
+    treating `rows.length === pageSize` as "more pages exist" (as
+    `PaginatedResultTab.vue` does) would be wrong here: a page could
+    come back short even with more real rows waiting, pages could
+    overlap, and a later page could show newer papers than an earlier
+    one. `proteins/publications/` (`proteins/dao.py:
+    get_publications_of_protein_by_id`) never took `page`/`pageSize` at
+    all. Both callers now request Gene with `pageSize=500` (the
+    backend's `MAX_PAGE_SIZE` clamp) and Protein with no size param,
+    and `PublicationsTab.vue` renders the single resulting list with no
+    Next/Previous. Confirmed against the live store that this is safe:
+    the gene with the most publications through this endpoint's real
+    join path (`sio:SIO_010078` + `dcterms:references`), `AT4G26080`,
+    has 80, and a raw, undeduplicated `COUNT(?pub)` grouped by gene
+    that looked like evidence of a much larger one (70, on a different
+    gene, from a count query that skipped `DISTINCT`) collapsed to the
+    same number as the endpoint's own output once re-run with
+    `DISTINCT` — i.e. not a sign of hidden truncation, a bad first
+    query. Three more real genes were timed cold with `curl`: 5.5-6.5s
+    each (`pageSize=500` and `pageSize=30` alike), all returning their
+    full row count, well under the EuropePMC client's 15s timeout
+    (`core/external_services.py:REQUEST_TIMEOUT`) that would otherwise
+    make a slow lookup silently look identical to "no publications".
+    This also surfaces publications the legacy tab silently capped at
+    30 for Gene (it never wired up Next/Previous either, despite the
+    backend accepting the params) — `AT4G26080` alone had 50 hidden
+    this way.
+    **Row shape**: `{doi, authorString, title, journalTitle, pubYear}`
+    (`core/external_services.py:get_publications_from_europepmc_by_pmids`,
+    one batched EuropePMC request per load, not one lookup per
+    publication). First-author + "et al." extraction ported as-is.
+    Confirmed live on `AT4G26080`: 2 of its 80 rows have no DOI — the
+    "Available at" link is omitted for those instead of rendering a
+    broken `doi.org/` URL, a latent bug in the legacy string-
+    concatenation code. Empty state keeps the legacy wording "No
+    publication found." (distinct from the generic tabs' "No results
+    found.", still accurate). A EuropePMC lookup failure returns `[]`
+    from the backend, so it renders identically to "no publications"
+    with no way to Retry — a known limitation, not fixed here.
+    `mountPublicationsTab`/its unmount share `paginatedResultTabBridge.ts`'s
+    existing `mountedApps` map (no second bridge file), so the modal's
+    existing unmount-on-close call sites already cover it.
+    `displayPublications()` removed from `lib.js` (no remaining
+    caller); `onModalHidden()`'s loop that zeroed any numeric property
+    on the active entity object removed too — `currentPublicationPage`
+    (now also removed, component owns its own state) was confirmed via
+    `grep` to be the last one on any of the 5 entity objects, and
+    none assigns a numeric property at runtime either (only `this.uri`).
+    **Verified with real clicks and a direct `window.mountPublicationsTab`
+    call**: Gene `AT4G26080` (80 rows, one list, no Next/Previous, the 2
+    DOI-less rows render without a broken link) and Protein `P49597`
+    (encoded by that same gene; confirmed by diffing both endpoints'
+    titles — identical 80-item sets) both verified via real clicks;
+    Retry verified by calling `window.mountPublicationsTab` directly
+    with a `fetchPublications` that fails once (a real 400 from
+    `geneId=%22`, confirming `fetchApiJSON`'s error message is readable
+    text, not `[object Object]`) then succeeds — the error state shows
+    Retry, clicking it shows "No publication found."; closing the
+    modal and reopening the same gene re-fetches the real list with no
+    leftover state from the forced-error test. Terms associated
+    (its `onclick` was simplified as part of removing
+    `currentPublicationPage`) re-checked working.
+    `npx vue-tsc --noEmit` and `npm run build` both pass cleanly.
