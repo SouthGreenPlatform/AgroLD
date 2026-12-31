@@ -149,9 +149,10 @@ function graphicalInitialisation() {
   $('.mnvi').html(tmp);
 }
 
-// lib.js's addNavButtons() generates onclick="invoke(...)" attributes, and
-// dispalyHeader() calls graphicalInitialisation() directly -- both expect
-// these as globals, which <script setup> doesn't provide on its own.
+// Each entity script's addEvents() generates onclick="invoke(...)"
+// attributes, and dispalyHeader() calls graphicalInitialisation() directly
+// -- both expect these as globals, which <script setup> doesn't provide on
+// its own.
 window.invoke = invoke;
 window.WaitingModal = WaitingModal;
 window.graphicalInitialisation = graphicalInitialisation;

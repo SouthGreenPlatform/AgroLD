@@ -472,86 +472,6 @@ function processHtmlResult(entitiesType) {
 }
 //'PREFIX uri:<' + $(a).text() + '>\nSELECT ?property ?hasValue ?isValueOf\nWHERE {\n  { uri: ?property ?hasValue }\n  UNION\n  { ?isValueOf ?property uri:}\n}'
 
-// Shared by gene.js and protein.js's Orthology tab: a relation (ortholog/
-// paralog) filter dropdown, re-rendered above the result table on every
-// fetch since buildResultTable() replaces the whole panel's content.
-// `entity` is the gene/protein object itself (its searchOrthologsAndParalogs
-// method and currentOrthologyRelation state), so this works for either caller
-// without needing to know which one it is.
-function renderOrthologyRelationFilter(entity, resultId) {
-    var current = entity.currentOrthologyRelation || "";
-    var options = [["", "All"], ["ortholog", "Ortholog"], ["paralog", "Paralog"]];
-    var select = $('<select class="form-control" style="width:auto;display:inline-block;"></select>');
-    options.forEach(function (opt) {
-        var option = $("<option></option>").attr("value", opt[0]).text(opt[1]);
-        if (opt[0] === current) {
-            option.prop("selected", true);
-        }
-        select.append(option);
-    });
-    select.on("change", function () {
-        entity.currentOrthologyRelation = $(this).val();
-        entity.searchOrthologsAndParalogs(0);
-    });
-    $("#" + resultId).prepend(
-        $('<div style="margin-bottom: 10px;"></div>')
-            .append('<label style="margin-right: 8px;">Relation: </label>')
-            .append(select)
-    );
-}
-
-// gene.js's Regulators tab: a direction filter (obo:RO_0002211 "regulates"
-// is directional/asymmetric, unlike Orthology's relations) -- "regulates"
-// shows genes this one regulates, "regulated_by" shows genes that regulate
-// this one. `entity` is the gene object (its searchRegulators method and
-// currentRegulatorsDirection state).
-function renderRegulatorsDirectionFilter(entity, resultId) {
-    var current = entity.currentRegulatorsDirection || "";
-    var options = [["", "All"], ["regulated_by", "Regulators"], ["regulates", "Regulated genes"]];
-    var select = $('<select class="form-control" style="width:auto;display:inline-block;"></select>');
-    options.forEach(function (opt) {
-        var option = $("<option></option>").attr("value", opt[0]).text(opt[1]);
-        if (opt[0] === current) {
-            option.prop("selected", true);
-        }
-        select.append(option);
-    });
-    select.on("change", function () {
-        entity.currentRegulatorsDirection = $(this).val();
-        entity.searchRegulators(0);
-    });
-    $("#" + resultId).prepend(
-        $('<div style="margin-bottom: 10px;"></div>')
-            .append('<label style="margin-right: 8px;">Show: </label>')
-            .append(select)
-    );
-}
-
-// protein.js's PPI tab: a minimum-score filter on StringDB's combined
-// confidence score (0-1000 -- AgroLD only imports that single combined
-// score, no per-evidence-channel breakdown, see
-// proteins.dao.get_protein_protein_interactions). `entity` is the protein
-// object (its searchPpi method and currentPpiMinScore state).
-function renderPpiMinScoreFilter(entity, resultId) {
-    var input = $('<input type="number" class="form-control" min="0" max="1000" step="10" style="width:100px;display:inline-block;">')
-        .val(entity.currentPpiMinScore);
-    input.on("change", function () {
-        // Kept as a string, not parseInt()'d: AdvancedSearchModal.vue's
-        // onModalHidden() resets every *numeric* property of the active
-        // entity object to 0 when the modal closes (meant for the
-        // currentXPage counters) -- the same reason
-        // currentOrthologyRelation/currentRegulatorsDirection are strings.
-        // A number here would silently reset to 0 (not "no filter", an
-        // actual "only interactions scoring 0 or more") on next open.
-        entity.currentPpiMinScore = $(this).val();
-        entity.searchPpi(0);
-    });
-    $("#" + resultId).prepend(
-        $('<div style="margin-bottom: 10px;"></div>')
-            .append('<label style="margin-right: 8px;">Min score (/1000): </label>')
-            .append(input)
-    );
-}
 /**
  * Gestion de la pagination au niveau de l'outil de recherche.
  * @param {type} nbResults
@@ -573,25 +493,4 @@ function addNavButtonsADVS(nbResults, currentPageo, previousBtnId, nextBtnId, ta
     // buttons were silently dropped. Prepend them into the actual result
     // container instead.
     $("#" + targetId).prepend(nav);
-}
-/**
- * Gestion de la génération des boutons de pagination à l'intérieur du modal.
- * @param {type} nbResults
- * @param {type} currentPageo
- * @param {type} divIdo
- * @param {type} previousBtnId
- * @param {type} nextBtnId
- * @param {type} functionName
- * @returns {undefined}
- */
-function addNavButtons(nbResults, currentPageo, divIdo, previousBtnId, nextBtnId, functionName) {
-    var pager = $("#result-modal #" + divIdo);
-    if (currentPageo > 0) {
-        pager.prepend('<button class="btn btn-secondary o-secondary" onclick="invoke(\'' + functionName + '\',' + (currentPageo - 1) + ')" id="' + previousBtnId + '-top"><i class="fa fa-angle-left"></i>&nbsp;&nbsp; Previous page</button>');
-        pager.append('<button class="btn btn-secondary o-secondary" onclick="invoke(\'' + functionName + '\',' + (currentPageo - 1) + ')" id="' + previousBtnId + '-top' + '"><i class="fa fa-angle-left"></i>&nbsp;&nbsp; Previous page</button>');
-    }
-    if (DEFAULT_PAGE_SIZE === nbResults) {
-        pager.prepend('<button class="btn btn-secondary o-secondary" onclick="invoke(\'' + functionName + '\',' + (currentPageo + 1) + ')" id="' + nextBtnId + '-bottom' + '" style="position: relative;right: 0px;">Next page &nbsp;&nbsp;<i class="fa fa-angle-right"></i></button>');
-        pager.append('<button class="btn btn-secondary o-secondary" onclick="invoke(\'' + functionName + '\',' + (currentPageo + 1) + ')" id="' + nextBtnId + '-bottom' + '" style="position: relative;right: 0px;">Next page &nbsp;&nbsp;<i class="fa fa-angle-right"></i></button>');
-    }
 }
