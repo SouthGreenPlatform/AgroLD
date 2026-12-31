@@ -123,21 +123,13 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
     );
   },
   searchOntologicalTerms: function () {
-    // get Gene Ontology annotations from Gramene, merged with AgroLD's own
-    var type = "ontology";
-    displayHoldMessage("#" + type + "Result");
-    fetchApiJSON("/ontologies/terms/associated-with-gene/?geneId=" + encodeURIComponent(ModalContext.id))
-      .then(function (rows) {
-        if (rows.length === 0) {
-          $("#ontologyResult").html('No associated Terms have been found.');
-          return;
-        }
-        $("#ontologyResult").html('<table id="ontoResultTable"  class="display compact"></table>');
-        for (var i = 0; i < rows.length; i++) {
-          delete rows[i].subset; // suppression de la colonne "subset"
-        }
-        simpleDataDisplay(rows, "ontoResultTable");
-      });
+    // Migrated to a native Vue island (CLAUDE.md point 15 continued): the
+    // component owns its own loading/error/search/sort state, and drops
+    // the "subset" column itself (no more delete rows[i].subset here).
+    var geneId = ModalContext.id;
+    mountTermsAssociatedTab("ontologyResult", function () {
+      return fetchApiJSON("/ontologies/terms/associated-with-gene/?geneId=" + encodeURIComponent(geneId));
+    });
   },
   callViewAsGraph: function () {
     mountViewAsGraphTab(this.uri, "graphViewResult");
