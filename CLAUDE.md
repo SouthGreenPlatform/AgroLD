@@ -527,14 +527,17 @@ via `python-dotenv` in `config/settings.py`).
     Advanced Search is legacy JSP/jQuery code wearing a Vue wrapper, not
     a native Vue component.**
     `AdvancedSearch.vue` dynamically loads a chain of legacy global-scope
-    scripts (`lib.js`, `search.js`, `jquery.dataTables.min.js` —
+    scripts (`lib.js`, `search.js` —
     `knetmaps-lib(-nojquery).min.js` and `knetmaps.js` were dropped on
     2026-12-28, see point 13: the graph tab now renders through
     cytoscape.js/ESM instead, not through this legacy-script bridge;
     `knetmaps_adaptator.js` itself was dropped on 2026-12-31, see point
-    19: the "View as graph" tab it drove is now a native Vue component)
-    via `addPlugin()`, drives the result table and the remaining 6-tab
-    modal through direct jQuery/Bootstrap v4 DOM manipulation, and bridges
+    19: the "View as graph" tab it drove is now a native Vue component;
+    `jquery.dataTables.min.js` was dropped the same day, see point 23:
+    its only caller, Gene's "Terms associated" tab, is now a native Vue
+    component too) via `addPlugin()`, drives the result table and the
+    two tabs still legacy (Expression, See also) through direct
+    jQuery/Bootstrap v4 DOM manipulation, and bridges
     state through `window.ModalContext`/`window.SearchContext` globals
     (see point 12) rather than Vue's own reactivity. Points 13 and 14
     above, plus the `addPlugin()` ordering regression and the
@@ -552,10 +555,10 @@ via `python-dotenv` in `config/settings.py`).
     standard CSS instead of Bootstrap v4 data-API wiring) is the
     planned way to retire this whole bridge layer, but as its own
     separate, planned effort — scope includes the keyword form and the
-    tabs still legacy after points 19, 20, 21 and 22 (Gene's "Terms
-    associated", Expression, See also), with the SPARQL Editor handoff
-    (point 12, `(in Sparql)`) as the highest-risk remaining part to
-    reimplement without a feature-parity regression.
+    tabs still legacy after points 19, 20, 21, 22 and 23 (Expression, See
+    also), with the SPARQL Editor handoff (point 12, `(in Sparql)`) as
+    the highest-risk remaining part to reimplement without a
+    feature-parity regression.
 16. **✅ Added (2026-12-28) — SparqlEditor "Graph" tab, reusing point
     13's cytoscape.js integration.** `conceptGraph.ts` now exports a
     shared `mountGraph()` helper used by both `renderConceptGraph`
@@ -910,12 +913,12 @@ via `python-dotenv` in `config/settings.py`).
     **Not verified**: Pathway→Participating genes, for the same
     pre-existing reason as point 19's Pathway gap (zero Pathway-typed
     entities in the live store).
-    **Remaining scope, updated**: the keyword form, Gene's "Terms
-    associated", Expression, See also, and the SPARQL Editor handoff
-    (`(in Sparql)`, already matched exactly by this step but not
-    migrated off the `.mdpre`/legacy-link mechanism itself) are still
-    legacy. The filtered tabs (Orthology/Regulators/PPI) are migrated
-    in point 21; Publications in point 22.
+    **Remaining scope, updated**: the keyword form, Expression, See
+    also, and the SPARQL Editor handoff (`(in Sparql)`, already matched
+    exactly by this step but not migrated off the `.mdpre`/legacy-link
+    mechanism itself) are still legacy. The filtered tabs
+    (Orthology/Regulators/PPI) are migrated in point 21; Publications
+    in point 22; Gene's "Terms associated" in point 23.
 21. **✅ Added (2026-12-31) — Advanced Search's filtered paginated-table
     tabs migrated to native Vue, step 3 of point 15's planned rewrite.**
     The 3 tabs left out of point 20 because they carry a filter control
@@ -1007,7 +1010,7 @@ via `python-dotenv` in `config/settings.py`).
     gene, from a count query that skipped `DISTINCT`) collapsed to the
     same number as the endpoint's own output once re-run with
     `DISTINCT` — i.e. not a sign of hidden truncation, a bad first
-    query. Three more real genes were timed cold with `curl`: 5.5-6.5s
+    query. Several more real genes were timed cold with `curl`: 5.5-6.5s
     each (`pageSize=500` and `pageSize=30` alike), all returning their
     full row count, well under the EuropePMC client's 15s timeout
     (`core/external_services.py:REQUEST_TIMEOUT`) that would otherwise
@@ -1052,3 +1055,187 @@ via `python-dotenv` in `config/settings.py`).
     (its `onclick` was simplified as part of removing
     `currentPublicationPage`) re-checked working.
     `npx vue-tsc --noEmit` and `npm run build` both pass cleanly.
+23. **✅ Added (2026-12-31) — Advanced Search's Gene "Terms associated"
+    tab migrated to native Vue, step 5 of point 15's planned rewrite,
+    and removal of the jQuery DataTables plugin.** `lib.js`'s
+    `simpleDataDisplay()` (a generic key/value table built on the
+    jQuery DataTables plugin) had exactly one caller in the whole
+    frontend — `gene.js`'s `searchOntologicalTerms` — confirmed via
+    `grep -n "\.DataTable("` across `frontend/`: the only other hit is
+    `yasr.bundled.min.js`'s own internal config object
+    (`YASR.plugins.table.defaults.datatable[...]`), a self-contained
+    bundle with no relation to the external plugin. New
+    `TermsAssociatedTab.vue` replaces it with a plain `<table>`: own
+    `loading`/`error` state (with Retry, same pattern as
+    `PaginatedResultTab.vue`/`PublicationsTab.vue`), client-side search
+    (substring match across all 5 displayed columns: `id`, `name`,
+    `namespace`, `def`, `evidence_code` — `subset` is dropped, as the
+    legacy code already did with `delete rows[i].subset`) and sortable
+    column headers (click toggles ascending/descending, default sort
+    by `id` ascending, matching legacy DataTables' own default).
+    **Pagination deliberately dropped** (no "Show N entries" control),
+    confirmed safe by sampling 8 real genes end to end (`AT4G18390`=11,
+    `AT4G26080`=11, `AT1G35560`=6, `AT3G01090`=15, `AT4G14400`=14,
+    `AT4G08920`=42, `AT1G04400`=26, `AT4G33430`=13 — max 42, the
+    endpoint has no `page`/`pageSize` at all) — the user explicitly
+    approved this design (keep search/sort, drop pagination) over the
+    alternative of porting DataTables' own client-side pager.
+    With `simpleDataDisplay()`'s only caller gone, the jQuery DataTables
+    plugin itself was removed outright: the `addPlugin()` load of
+    `public/scripts/jquery.dataTables.min.js` and the `<style>` block's
+    `@import` of `src/assets/css/jquery.dataTables.min.css` in
+    `AdvancedSearch.vue`, plus both files themselves. A third copy,
+    `public/styles/jquery.dataTables.min.css`, was found unreferenced
+    anywhere (confirmed via `grep`) and deleted too — not a duplicate
+    of the one actually imported, just dead weight left over from an
+    earlier change. The same delete-outright precedent as
+    `knetmaps-lib.min.js`/`knetmaps.js` in point 19. Verified live on
+    `/sparql-editor`, whose own results viewer is not built on YASR at
+    all (confirmed via `grep -in yasr` on `SparqlEditor.vue`: no hit —
+    YASR is only ever loaded by `AdvancedSearch.vue` itself, for an
+    unrelated purpose): a plain `SELECT ?s ?p ?o WHERE {?s ?p ?o} LIMIT
+    10` still renders its Table tab correctly after the CSS import was
+    removed, with no new console errors (only pre-existing Grammarly
+    browser-extension noise, unrelated to this change).
+    **A pre-existing "data gap" finding from the investigation leading
+    into this tab, revisited and corrected**: the user shared a link to
+    AgroLD's current schema
+    (`AgroLD_ETL`@`master:model/agrold_schema.owl`) mid-task, prompting
+    a re-check of why `_get_onto_terms_associated_with_gene_sparql`'s
+    AgroLD-local SPARQL merge path (the `participates_in`/
+    `located_in`/`has_function`/`expressed_in`/`expressed_at` union,
+    alongside the Gramene-sourced path that in practice supplies every
+    row seen in testing) never contributes any rows. The schema shows
+    the DAO's query uses **neither** of two possible correct forms:
+    not the real OBO identifiers (e.g. `participates_in` is actually
+    `http://purl.obolibrary.org/obo/BFO_0000056`, not the DAO's literal
+    `.../obo/participates_in`), nor the schema's own
+    `http://purl.agrold.org/vocabulary/...` namespace. Checking the
+    live store directly against every namespace variant (the DAO's two,
+    the schema's snake_case and camelCase aliases, and the real coded
+    `BFO_`/`RO_` IRIs) settles this as **two different findings, not
+    one**:
+    - `participates_in`, `located_in` and `has_function` (any variant
+      tried, including the real `BFO_0000056`/`BFO_0000082`/
+      `BFO_0000085` IRIs) return **zero triples store-wide** — a
+      genuine data gap, not a namespace bug: the ETL has not loaded
+      this kind of direct gene/protein annotation at all, so no DAO fix
+      would surface anything today.
+    - `expressed_in` and `expressed_at` are **not** a data gap —
+      they're confirmed backend bugs, the same pattern for both.
+      `http://purl.obolibrary.org/obo/RO_0002206` (the real OBO IRI for
+      "expressed in") has 8425 real triples, and
+      `http://purl.agrold.org/vocabulary/expressedAt` (camelCase) has
+      2196 — in the live store, grouping both by subject type confirms
+      essentially all of them (8414/8425 and 2194/2196; the handful of
+      untyped remainders are not Gene either) are asserted with a
+      **Protein** subject (e.g. `purl.uniprot.org/uniprot/O82191`),
+      never a Gene. The DAO query for both predicates uses the wrong
+      IRI (`http://www.southgreen.fr/agrold/vocabulary/expressed_in`/
+      `expressed_at`, wrong domain, and for `expressed_in` also the
+      wrong form — a spelled-out name instead of the real `RO_0002206`
+      code) **and** binds the gene's own URI directly as subject with
+      no bridge through its encoded protein(s) — so correcting the IRI
+      alone would still not surface this data for a gene query.
+      Confirmed `AT4G08920`'s own encoded protein (`Q43125`) has
+      neither predicate asserted on it itself, so this specific test
+      gene wouldn't show a difference either way, but the subject-type
+      mismatch (Protein vs. Gene) and the wrong IRIs are independently
+      confirmed against the live store as a whole, not gene-specific.
+      **Out of scope for this frontend PR** — flagged as a backend DAO
+      bug to report/fix separately
+      (`ontologies/dao.py:_get_onto_terms_associated_with_gene_sparql`).
+    **Verified with real clicks and a few direct
+    `window.mountTermsAssociatedTab` calls**: `AT4G08920` (42 rows,
+    confirmed via `document.querySelectorAll(...tbody tr).length`)
+    renders with default ascending `id` sort (▲), searching "light"
+    correctly filters to rows matching that substring in `name`/`def`,
+    clicking `id` again reverses to descending (▼), and clicking a
+    different header (`name`) sorts by it instead (▲) — all distinct
+    from the default-sort column. `AT1G35560` (6 rows) renders
+    correctly at a much smaller count. A search with no match shows
+    "No matching terms." without touching the table. Retry verified
+    the same way as point 22's Publications test: a direct
+    `window.mountTermsAssociatedTab` call with a `fetchTerms` that
+    fails once (a real 400 from `geneId=%22`) then succeeds on Retry,
+    restoring the real 6-row list. A direct call with an empty array
+    shows "No associated Terms have been found."; one with a row
+    missing `evidence_code` renders that cell as blank, not the string
+    `"undefined"` (the same class of bug point 18/20 already guarded
+    against for an absent key). Closing and reopening the same gene's
+    modal remounts fresh with no leftover search text or reversed sort
+    from the previous session. A fresh `/advanced-search` page load's
+    console showed no new errors (only the 2 known pre-existing
+    harmless "Access to storage is not allowed from this context"
+    exceptions); `/sparql-editor`'s console, checked separately after
+    the DataTables CSS removal, showed only unrelated Grammarly
+    browser-extension noise, not even those 2 exceptions.
+    **Two known backend limitations, not fixed here, both confirmed
+    live rather than assumed** (prompted by the user flagging that
+    Gramene's service might itself be deprecated — checked and it
+    isn't: `http://data.gramene.org/v58/genes?q=AT4G08920&...` returns
+    HTTP 200 with a real, exact-matching entry whose `annotations`
+    carry both `GO` and `PO` data):
+    - `get_onto_terms_associated_with_gene_gramene`
+      (`core/external_services.py`) loops `for onto in ("GO", "PO",
+      "TO"): if onto in annotations: return annotations[onto]...` —
+      it **returns on the first non-empty ontology found**, silently
+      dropping the other two even when a gene has annotations in more
+      than one. Confirmed live: Gramene's own response for `AT4G08920`
+      has both `GO` and `PO` entries, but
+      `/api/ontologies/terms/associated-with-gene/?geneId=AT4G08920`
+      returns 42 rows, **all three GO namespaces
+      (`biological_process`/`cellular_component`/`molecular_function`),
+      zero PO rows** — i.e. every row seen in this migration's testing
+      undercounts whenever a gene also has PO/TO annotations, not just
+      when Gramene is unreachable.
+    - A genuine Gramene lookup failure (service down, timeout, or no
+      matching entry) still renders identically to a real "no terms"
+      result in the UI — no way to tell the two apart or retry
+      differently, the same class of limitation already noted for
+      Publications' EuropePMC dependency in point 22.
+    `npx vue-tsc --noEmit` and `npm run build` both pass cleanly.
+24. **Tracked (2026-12-31, not started) — Gramene's REST API has moved
+    on to a new version (`v70`) that is not backward-compatible with
+    the query shape `core/external_services.py:
+    get_onto_terms_associated_with_gene_gramene` sends; the configured
+    `v58` (`GRAMENE_GENES_URL`, default
+    `http://data.gramene.org/v58/genes`) still works today, but nothing
+    guarantees it stays up.** Found while checking the user's suspicion
+    that the Gramene service might be deprecated (point 23's "Known
+    limitations" — it wasn't, `v58` answered fine), which led to
+    testing `v70` directly:
+    - `https://data.gramene.org/mcp/v70` is **not** a REST endpoint at
+      all — it's an MCP (Model Context Protocol) server
+      (`gramene-mcp`, per its own `/mcp/v70` status response), a bridge
+      for AI agents to call Gramene as tools, unrelated to this
+      backend's plain HTTP integration.
+    - The real REST API at `https://data.gramene.org/v70/genes` exists,
+      but the current query (`{"q": gene_id, "bedFeature": "gene",
+      "bedCombiner": "canonical"}`) returns an **empty array** for any
+      gene id tried, including a free-text description word
+      (`q=cryptochrome` also empty) — `q` no longer matches on gene id
+      the way it did on `v58`. The working replacement, confirmed live:
+      `idList=<gene_id>` (e.g.
+      `https://data.gramene.org/v70/genes?idList=AT4G08920` returns the
+      expected single entry).
+    - The response **shape** also changed: `v58`'s top-level
+      `"annotations": {"GO": {"entries": [...]}, "PO": {...}}` is gone
+      on `v70` — GO/PO data is now folded into the generic `"xrefs"`
+      array instead, as `{"db": "GO", "ids": [["GO:0009785", "IEA"],
+      ...]}` (confirmed for `AT4G08920`: 62 GO and 37 PO entries this
+      way, no `TO` entry for this particular gene). The current parsing
+      code (`entry.get("annotations", {})`) would silently find
+      nothing under this shape, the same failure mode as point 23's
+      "looks identical to no terms found" limitation — not a crash,
+      just quietly wrong data.
+    **Not fixed** (the user chose, for now, to only document this,
+    not touch the backend): if `v58` is ever retired, both
+    `get_onto_terms_associated_with_gene_gramene` (Gene's "Terms
+    associated" tab — point 23) and any other caller of
+    `GRAMENE_GENES_URL` would need the query param switched to
+    `idList` and the parsing switched from `annotations` to scanning
+    `xrefs` for `db in ("GO", "PO", "TO")` — which would also be the
+    right moment to fix point 23's separate "returns only the first
+    non-empty ontology" bug in the same function, since both touch the
+    same parsing code.

@@ -8,7 +8,7 @@ import ArianThread from '@/components/shared/ArianThread.vue';
 import { useSpeciesStore } from '@/stores/species';
 import { renderConceptGraph } from '@/assets/scripts/conceptGraph';
 import { mountViewAsGraphTab } from '@/assets/scripts/viewAsGraphBridge';
-import { mountPaginatedResultTab, mountPublicationsTab } from '@/assets/scripts/paginatedResultTabBridge';
+import { mountPaginatedResultTab, mountPublicationsTab, mountTermsAssociatedTab } from '@/assets/scripts/paginatedResultTabBridge';
 
 declare global {
   interface Window {
@@ -17,6 +17,7 @@ declare global {
     mountViewAsGraphTab?: typeof mountViewAsGraphTab;
     mountPaginatedResultTab?: typeof mountPaginatedResultTab;
     mountPublicationsTab?: typeof mountPublicationsTab;
+    mountTermsAssociatedTab?: typeof mountTermsAssociatedTab;
   }
 }
 
@@ -52,6 +53,13 @@ window.mountPaginatedResultTab = mountPaginatedResultTab;
 // and protein.js's searchPublications call this instead of lib.js's
 // now-removed displayPublications().
 window.mountPublicationsTab = mountPublicationsTab;
+
+// Gene's "Terms associated" tab (search + sortable columns, no
+// pagination): gene.js's searchOntologicalTerms calls this instead of
+// lib.js's now-removed simpleDataDisplay() -- which was the jQuery
+// DataTables plugin's only caller on this page, so that plugin's script/
+// CSS are no longer loaded at all (see the addPlugin() chain below).
+window.mountTermsAssociatedTab = mountTermsAssociatedTab;
 
 
 const variables = `
@@ -92,7 +100,6 @@ const variables = `
   // a TS port of that same class, with no jQuery/window.* dependency).
   await addPlugin("/scripts/lib.js", variables);
   await addPlugin("/scripts/search.js");
-  await addPlugin("/scripts/jquery.dataTables.min.js");
   await addPlugin("/scripts/advanced-search/gene.js");
   await addPlugin("/scripts/advanced-search/ontology.js");
   await addPlugin("/scripts/advanced-search/pathway.js");
@@ -139,7 +146,6 @@ const variables = `
 @import 'https://fonts.googleapis.com/css?family=Kanit|Play';
 @import '@/assets/css/css-loader.css';
 @import '@/assets/css/search.css';
-@import '@/assets/css/jquery.dataTables.min.css';
 @import '@/assets/css/advSearch.css';
 
 .foowrap {
