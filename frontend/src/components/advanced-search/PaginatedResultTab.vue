@@ -29,19 +29,6 @@ function openInSparqlEditor(uri: string): void {
   window.location.href = '/sparql-editor';
 }
 
-function highlightKeywordReference(value: unknown): string {
-  // Same escape-then-unescape-two-known-tags approach as lib.js's
-  // buildResultTable(): bif:search_excerpt wraps matches in literal
-  // <b>...</b>, everything else in the value is untrusted and must stay
-  // escaped.
-  return cellText(value)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/&lt;b&gt;/gi, '<b>')
-    .replace(/&lt;\/b&gt;/gi, '</b>');
-}
-
 function rowUri(row: Record<string, unknown>): string {
   const value = row['URI'] ?? row['IRI'];
   return typeof value === 'string' ? value : '';
@@ -50,6 +37,7 @@ function rowUri(row: Record<string, unknown>): string {
 async function load(targetPage: number): Promise<void> {
   loading.value = true;
   error.value = '';
+  page.value = targetPage;
   const thisRequest = ++requestId;
   try {
     const result = await props.fetchPage(targetPage);
@@ -69,7 +57,6 @@ async function load(targetPage: number): Promise<void> {
     }
     columns.value = keys;
     rows.value = result;
-    page.value = targetPage;
   } catch (e) {
     if (!alive || thisRequest !== requestId) return;
     error.value = e instanceof Error ? e.message : String(e);
@@ -87,69 +74,69 @@ onMounted(() => load(0));
 onBeforeUnmount(() => {
   alive = false;
 });
-
-defineExpose({ reload: () => load(0) });
 </script>
 
 <template>
   <div class="paginated-result-tab">
+    <!-- Shown whenever a page is loaded, even an empty or failed one, so a
+         page with zero rows (or a transient error) still leaves a way back
+         to the previous page instead of stranding the user. -->
+    <div v-if="!loading" class="nav-buttons nav-buttons-top">
+      <button v-if="page > 0" class="btn btn-secondary o-secondary" @click="load(page - 1)">
+        <i class="fa fa-angle-left"></i>&nbsp;&nbsp; Previous page
+      </button>
+      <button v-if="rows.length === pageSize" class="btn btn-secondary o-secondary" @click="load(page + 1)">
+        Next page &nbsp;&nbsp;<i class="fa fa-angle-right"></i>
+      </button>
+    </div>
     <p v-if="loading" class="hold-message">Loading…</p>
-    <p v-else-if="error" class="error-message">Request failed: {{ error }}</p>
+    <p v-else-if="error" class="error-message">
+      Request failed: {{ error }}
+      <button class="btn btn-secondary o-secondary" @click="load(page)">Retry</button>
+    </p>
     <p v-else-if="rows.length === 0">No results found.</p>
-    <template v-else>
-      <div class="nav-buttons nav-buttons-top">
-        <button v-if="page > 0" class="btn btn-secondary o-secondary" @click="load(page - 1)">
-          <i class="fa fa-angle-left"></i>&nbsp;&nbsp; Previous page
-        </button>
-        <button v-if="rows.length === pageSize" class="btn btn-secondary o-secondary" @click="load(page + 1)">
-          Next page &nbsp;&nbsp;<i class="fa fa-angle-right"></i>
-        </button>
-      </div>
-      <table class="resultsTable complete table table-striped">
-        <thead>
-          <tr>
-            <th v-for="col in columns" :key="col">{{ col }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="(row, i) in rows" :key="i">
-            <td v-for="(col, colIdx) in columns" :key="col">
-              <template v-if="(col === 'URI' || col === 'IRI') && row[col]">
-                <a class="uri" :href="cellText(row[col])" target="_blank" rel="noopener">{{ cellText(row[col]) }}</a>
-                <a href="#" class="sparql-link" @click.prevent="openInSparqlEditor(rowUri(row))"> (in Sparql) </a>
-              </template>
-              <!-- eslint-disable-next-line vue/no-v-html -->
-              <span v-else-if="col === 'keyword_reference' && row[col]" v-html="highlightKeywordReference(row[col])"></span>
-              <template v-else>{{ cellText(row[col]) }}</template>
-              <template v-if="colIdx === 1 && rowUri(row)">
-                <a
-                  :id="encodeURIComponent(rowUri(row))"
-                  :name="entityType"
-                  class="mdpre"
-                  :href="`#advancedSearch.jsp?type=${entityType}&uri=${encodeURIComponent(rowUri(row))}`"
-                  style="text-decoration: none; color:#00B5AD; font-weight:bold"
-                > (display) </a>
-                <a
-                  :id="encodeURIComponent(rowUri(row))"
-                  :name="entityType"
-                  class="mdpre"
-                  :href="`#advancedSearch.jsp?type=${entityType}&uri=${encodeURIComponent(rowUri(row))}`"
-                  style="text-decoration: none; color:#00B5AD; font-weight:bold"
-                > (Visualize) </a>
-              </template>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-      <div class="nav-buttons nav-buttons-bottom">
-        <button v-if="page > 0" class="btn btn-secondary o-secondary" @click="load(page - 1)">
-          <i class="fa fa-angle-left"></i>&nbsp;&nbsp; Previous page
-        </button>
-        <button v-if="rows.length === pageSize" class="btn btn-secondary o-secondary" @click="load(page + 1)">
-          Next page &nbsp;&nbsp;<i class="fa fa-angle-right"></i>
-        </button>
-      </div>
-    </template>
+    <table v-else class="resultsTable complete table table-striped">
+      <thead>
+        <tr>
+          <th v-for="col in columns" :key="col">{{ col }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="(row, i) in rows" :key="i">
+          <td v-for="(col, colIdx) in columns" :key="col">
+            <template v-if="(col === 'URI' || col === 'IRI') && row[col]">
+              <a class="uri" :href="cellText(row[col])" target="_blank" rel="noopener">{{ cellText(row[col]) }}</a>
+              <a href="#" class="sparql-link" @click.prevent="openInSparqlEditor(rowUri(row))"> (in Sparql) </a>
+            </template>
+            <template v-else>{{ cellText(row[col]) }}</template>
+            <template v-if="colIdx === 1 && rowUri(row)">
+              <a
+                :id="encodeURIComponent(rowUri(row))"
+                :name="entityType"
+                class="mdpre"
+                :href="`#advancedSearch.jsp?type=${entityType}&uri=${encodeURIComponent(rowUri(row))}`"
+                style="text-decoration: none; color:#00B5AD; font-weight:bold"
+              > (display) </a>
+              <a
+                :id="encodeURIComponent(rowUri(row))"
+                :name="entityType"
+                class="mdpre"
+                :href="`#advancedSearch.jsp?type=${entityType}&uri=${encodeURIComponent(rowUri(row))}`"
+                style="text-decoration: none; color:#00B5AD; font-weight:bold"
+              > (Visualize) </a>
+            </template>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <div v-if="!loading && rows.length > 0" class="nav-buttons nav-buttons-bottom">
+      <button v-if="page > 0" class="btn btn-secondary o-secondary" @click="load(page - 1)">
+        <i class="fa fa-angle-left"></i>&nbsp;&nbsp; Previous page
+      </button>
+      <button v-if="rows.length === pageSize" class="btn btn-secondary o-secondary" @click="load(page + 1)">
+        Next page &nbsp;&nbsp;<i class="fa fa-angle-right"></i>
+      </button>
+    </div>
   </div>
 </template>
 

@@ -26,9 +26,15 @@ export function unmountAllPaginatedResultTabs(): void {
 }
 
 /**
- * Mounts (or remounts, for a fresh fetch -- matching every legacy searchX's
- * own from-scratch-every-click behavior) a paginated result table into the
- * element with id `hostId`.
+ * Mounts a paginated result table into the element with id `hostId`,
+ * unmounting whatever was there first. In practice each migrated searchX is
+ * only ever invoked once per modal open: AdvancedSearchModal.vue's
+ * initModalEvent() clears a nav-link's onclick after its first use, so
+ * re-clicking an already-active tab just shows the already-mounted island
+ * again (CSS show/hide) rather than calling this a second time. The
+ * unmount-before-mount guard here matters for the case that does remount --
+ * opening a different entity reuses the same host ids -- not for a same-tab
+ * re-click.
  */
 export function mountPaginatedResultTab(
   hostId: string,
