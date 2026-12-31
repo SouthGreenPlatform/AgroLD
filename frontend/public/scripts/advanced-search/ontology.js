@@ -60,7 +60,7 @@ BIND(REPLACE(?localname, \"_\", \":\") as ?Id).}';
         $("#graphView").attr("onclick", "invoke('callViewAsGraph')");
     },
         callViewAsGraph: function () {
-            viewAsGraph(this.uri, "graphViewResult");
+            mountViewAsGraphTab(this.uri, "graphViewResult");
         },
     searchParentById : function(page) {
         this.currentParentPage = page;

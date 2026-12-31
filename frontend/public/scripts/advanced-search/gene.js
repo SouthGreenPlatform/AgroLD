@@ -5,7 +5,6 @@ var gene = {
   currentOrthologyRelation: "",
   currentRegulatorsPage: 0,
   currentRegulatorsDirection: "",
-  hiddenGraphRelations: [],
   uri: "",
   getDescription: function (uri) {
     this.uri = uri;
@@ -127,10 +126,7 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
       });
   },
   callViewAsGraph: function () {
-    var tthis = this;
-    viewAsGraph(this.uri, "graphViewResult", this.hiddenGraphRelations, function () {
-      renderGraphRelationFilter(tthis, "graphViewResult");
-    });
+    mountViewAsGraphTab(this.uri, "graphViewResult");
   },
   searchMoreInformations: function () {
     $("#moreInfosResult").html('<ul></ul>');

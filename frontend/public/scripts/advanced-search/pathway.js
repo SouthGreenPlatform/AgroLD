@@ -42,7 +42,7 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', \"\") AS ?Id)\
         $("#graphView").attr("onclick", "invoke('callViewAsGraph')");
     },
     callViewAsGraph: function () {
-        viewAsGraph(this.uri, "graphViewResult");
+        mountViewAsGraphTab(this.uri, "graphViewResult");
     },
     searchParticipatingGenes: function (page) {
         this.currentGenePage = page;
