@@ -527,14 +527,16 @@ via `python-dotenv` in `config/settings.py`).
     Advanced Search is legacy JSP/jQuery code wearing a Vue wrapper, not
     a native Vue component.**
     `AdvancedSearch.vue` dynamically loads a chain of legacy global-scope
-    scripts (`lib.js`, `search.js`, `jquery.dataTables.min.js` —
+    scripts (`lib.js`, `search.js` —
     `knetmaps-lib(-nojquery).min.js` and `knetmaps.js` were dropped on
     2026-12-28, see point 13: the graph tab now renders through
     cytoscape.js/ESM instead, not through this legacy-script bridge;
     `knetmaps_adaptator.js` itself was dropped on 2026-12-31, see point
-    19: the "View as graph" tab it drove is now a native Vue component)
-    via `addPlugin()`, drives the result table and the remaining 6-tab
-    modal through direct jQuery/Bootstrap v4 DOM manipulation, and bridges
+    19: the "View as graph" tab it drove is now a native Vue component;
+    `jquery.dataTables.min.js` was dropped the same day, see point 23:
+    its only caller, Gene's "Terms associated" tab, is now a native Vue
+    component too) via `addPlugin()`, drives the result table and the
+    remaining 5-tab modal through direct jQuery/Bootstrap v4 DOM manipulation, and bridges
     state through `window.ModalContext`/`window.SearchContext` globals
     (see point 12) rather than Vue's own reactivity. Points 13 and 14
     above, plus the `addPlugin()` ordering regression and the
@@ -552,10 +554,10 @@ via `python-dotenv` in `config/settings.py`).
     standard CSS instead of Bootstrap v4 data-API wiring) is the
     planned way to retire this whole bridge layer, but as its own
     separate, planned effort — scope includes the keyword form and the
-    tabs still legacy after points 19, 20, 21 and 22 (Gene's "Terms
-    associated", Expression, See also), with the SPARQL Editor handoff
-    (point 12, `(in Sparql)`) as the highest-risk remaining part to
-    reimplement without a feature-parity regression.
+    tabs still legacy after points 19, 20, 21, 22 and 23 (Expression, See
+    also), with the SPARQL Editor handoff (point 12, `(in Sparql)`) as
+    the highest-risk remaining part to reimplement without a
+    feature-parity regression.
 16. **✅ Added (2026-12-28) — SparqlEditor "Graph" tab, reusing point
     13's cytoscape.js integration.** `conceptGraph.ts` now exports a
     shared `mountGraph()` helper used by both `renderConceptGraph`
@@ -1051,4 +1053,113 @@ via `python-dotenv` in `config/settings.py`).
     leftover state from the forced-error test. Terms associated
     (its `onclick` was simplified as part of removing
     `currentPublicationPage`) re-checked working.
+    `npx vue-tsc --noEmit` and `npm run build` both pass cleanly.
+23. **✅ Added (2026-12-31) — Advanced Search's Gene "Terms associated"
+    tab migrated to native Vue, step 5 of point 15's planned rewrite,
+    and removal of the jQuery DataTables plugin.** `lib.js`'s
+    `simpleDataDisplay()` (a generic key/value table built on the
+    jQuery DataTables plugin) had exactly one caller in the whole
+    frontend — `gene.js`'s `searchOntologicalTerms` — confirmed via
+    `grep -n "\.DataTable("` across `frontend/`: the only other hit is
+    `yasr.bundled.min.js`'s own internal config object
+    (`YASR.plugins.table.defaults.datatable[...]`), a self-contained
+    bundle with no relation to the external plugin. New
+    `TermsAssociatedTab.vue` replaces it with a plain `<table>`: own
+    `loading`/`error` state (with Retry, same pattern as
+    `PaginatedResultTab.vue`/`PublicationsTab.vue`), client-side search
+    (substring match across all 5 displayed columns: `id`, `name`,
+    `namespace`, `def`, `evidence_code` — `subset` is dropped, as the
+    legacy code already did with `delete rows[i].subset`) and sortable
+    column headers (click toggles ascending/descending, default sort
+    by `id` ascending, matching legacy DataTables' own default).
+    **Pagination deliberately dropped** (no "Show N entries" control),
+    confirmed safe by sampling 8 real genes end to end (`AT4G18390`=11,
+    `AT4G26080`=11, `AT1G35560`=6, `AT3G01090`=15, `AT4G14400`=14,
+    `AT4G08920`=42, `AT1G04400`=26, `AT4G33430`=13 — max 42, the
+    endpoint has no `page`/`pageSize` at all) — the user explicitly
+    approved this design (keep search/sort, drop pagination) over the
+    alternative of porting DataTables' own client-side pager.
+    With `simpleDataDisplay()`'s only caller gone, the jQuery DataTables
+    plugin itself was removed outright: the `addPlugin()` load in
+    `AdvancedSearch.vue` and all three vendored copies of its JS/CSS
+    (`public/scripts/jquery.dataTables.min.js`,
+    `public/styles/jquery.dataTables.min.css` and
+    `src/assets/css/jquery.dataTables.min.css` — the latter two were
+    stale duplicates, neither referenced once the first was dropped
+    from the `<style>` block's `@import` list) — the same
+    delete-outright precedent as `knetmaps-lib.min.js`/`knetmaps.js` in
+    point 19. Verified live on `/sparql-editor`, which also renders a
+    results table (through YASR's own unrelated "datatable" naming):
+    a plain `SELECT ?s ?p ?o WHERE {?s ?p ?o} LIMIT 10` still renders
+    its Table tab correctly after the CSS import was removed, with no
+    new console errors.
+    **A pre-existing "data gap" finding from the investigation leading
+    into this tab, revisited and corrected**: the user shared a link to
+    AgroLD's current schema
+    (`AgroLD_ETL`@`master:model/agrold_schema.owl`) mid-task, prompting
+    a re-check of why `_get_onto_terms_associated_with_gene_sparql`'s
+    AgroLD-local SPARQL merge path (the `participates_in`/
+    `located_in`/`has_function`/`expressed_in`/`expressed_at` union,
+    alongside the Gramene-sourced path that in practice supplies every
+    row seen in testing) never contributes any rows. The schema shows
+    the DAO's query uses **neither** of two possible correct forms:
+    not the real OBO identifiers (e.g. `participates_in` is actually
+    `http://purl.obolibrary.org/obo/BFO_0000056`, not the DAO's literal
+    `.../obo/participates_in`), nor the schema's own
+    `http://purl.agrold.org/vocabulary/...` namespace. Checking the
+    live store directly against every namespace variant (the DAO's two,
+    the schema's snake_case and camelCase aliases, and the real coded
+    `BFO_`/`RO_` IRIs) settles this as **two different findings, not
+    one**:
+    - `participates_in`, `located_in`, `has_function` and
+      `expressed_in` (any variant tried) return **zero triples
+      store-wide** — a genuine data gap, not a namespace bug: the ETL
+      has not loaded this kind of direct gene/protein annotation at
+      all, so no DAO fix would surface anything today.
+    - `expressed_at` is **not** a data gap — it's a confirmed backend
+      bug. `http://purl.agrold.org/vocabulary/expressedAt` (camelCase)
+      has 2196 real triples in the live store, but every one is
+      asserted with a **Protein** subject (e.g.
+      `purl.uniprot.org/uniprot/O82191`), never a Gene. The DAO query
+      both (a) uses the wrong IRI
+      (`http://www.southgreen.fr/agrold/vocabulary/expressed_at`,
+      wrong domain and casing) and (b) binds the gene's own URI
+      directly as subject with no bridge through its encoded
+      protein(s) — so correcting the IRI alone would still not surface
+      this data for a gene query. Confirmed `AT4G08920`'s own encoded
+      protein (`Q43125`) has no `expressedAt` triples itself, so this
+      specific test gene wouldn't show a difference either way, but
+      the subject-type mismatch (Protein vs. Gene) and the wrong IRI
+      are independently confirmed against the live store, not
+      gene-specific. **Out of scope for this frontend PR** — flagged
+      as a backend DAO bug to report/fix separately
+      (`ontologies/dao.py:_get_onto_terms_associated_with_gene_sparql`).
+    **Verified with real clicks and a few direct
+    `window.mountTermsAssociatedTab` calls**: `AT4G08920` (42 rows,
+    confirmed via `document.querySelectorAll(...tbody tr).length`)
+    renders with default ascending `id` sort (▲), searching "light"
+    correctly filters to rows matching that substring in `name`/`def`,
+    clicking `id` again reverses to descending (▼), and clicking a
+    different header (`name`) sorts by it instead (▲) — all distinct
+    from the default-sort column. `AT1G35560` (6 rows) renders
+    correctly at a much smaller count. A search with no match shows
+    "No matching terms." without touching the table. Retry verified
+    the same way as point 22's Publications test: a direct
+    `window.mountTermsAssociatedTab` call with a `fetchTerms` that
+    fails once (a real 400 from `geneId=%22`) then succeeds on Retry,
+    restoring the real 6-row list. A direct call with an empty array
+    shows "No associated Terms have been found."; one with a row
+    missing `evidence_code` renders that cell as blank, not the string
+    `"undefined"` (the same class of bug point 18/20 already guarded
+    against for an absent key). Closing and reopening the same gene's
+    modal remounts fresh with no leftover search text or reversed sort
+    from the previous session. A fresh page load's console, and
+    `/sparql-editor` after the DataTables CSS removal, showed no new
+    errors (only the 2 known pre-existing harmless "Access to storage
+    is not allowed from this context" exceptions).
+    **Known limitation, not fixed here**: a Gramene lookup failure (the
+    external service this endpoint depends on for its GO/PO/TO data)
+    renders identically to a real "no terms" result — no way to tell
+    the two apart or retry differently, the same class of limitation
+    already noted for Publications' EuropePMC dependency in point 22.
     `npx vue-tsc --noEmit` and `npm run build` both pass cleanly.
