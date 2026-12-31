@@ -1195,3 +1195,47 @@ via `python-dotenv` in `config/settings.py`).
       differently, the same class of limitation already noted for
       Publications' EuropePMC dependency in point 22.
     `npx vue-tsc --noEmit` and `npm run build` both pass cleanly.
+24. **Tracked (2026-12-31, not started) — Gramene's REST API has moved
+    on to a new version (`v70`) that is not backward-compatible with
+    the query shape `core/external_services.py:
+    get_onto_terms_associated_with_gene_gramene` sends; the configured
+    `v58` (`GRAMENE_GENES_URL`, default
+    `http://data.gramene.org/v58/genes`) still works today, but nothing
+    guarantees it stays up.** Found while checking the user's suspicion
+    that the Gramene service might be deprecated (point 23's "Known
+    limitations" — it wasn't, `v58` answered fine), which led to
+    testing `v70` directly:
+    - `https://data.gramene.org/mcp/v70` is **not** a REST endpoint at
+      all — it's an MCP (Model Context Protocol) server
+      (`gramene-mcp`, per its own `/mcp/v70` status response), a bridge
+      for AI agents to call Gramene as tools, unrelated to this
+      backend's plain HTTP integration.
+    - The real REST API at `https://data.gramene.org/v70/genes` exists,
+      but the current query (`{"q": gene_id, "bedFeature": "gene",
+      "bedCombiner": "canonical"}`) returns an **empty array** for any
+      gene id tried, including a free-text description word
+      (`q=cryptochrome` also empty) — `q` no longer matches on gene id
+      the way it did on `v58`. The working replacement, confirmed live:
+      `idList=<gene_id>` (e.g.
+      `https://data.gramene.org/v70/genes?idList=AT4G08920` returns the
+      expected single entry).
+    - The response **shape** also changed: `v58`'s top-level
+      `"annotations": {"GO": {"entries": [...]}, "PO": {...}}` is gone
+      on `v70` — GO/PO data is now folded into the generic `"xrefs"`
+      array instead, as `{"db": "GO", "ids": [["GO:0009785", "IEA"],
+      ...]}` (confirmed for `AT4G08920`: 62 GO and 37 PO entries this
+      way, no `TO` entry for this particular gene). The current parsing
+      code (`entry.get("annotations", {})`) would silently find
+      nothing under this shape, the same failure mode as point 23's
+      "looks identical to no terms found" limitation — not a crash,
+      just quietly wrong data.
+    **Not fixed** (the user chose, for now, to only document this,
+    not touch the backend): if `v58` is ever retired, both
+    `get_onto_terms_associated_with_gene_gramene` (Gene's "Terms
+    associated" tab — point 23) and any other caller of
+    `GRAMENE_GENES_URL` would need the query param switched to
+    `idList` and the parsing switched from `annotations` to scanning
+    `xrefs` for `db in ("GO", "PO", "TO")` — which would also be the
+    right moment to fix point 23's separate "returns only the first
+    non-empty ontology" bug in the same function, since both touch the
+    same parsing code.
