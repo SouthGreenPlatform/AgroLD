@@ -523,16 +523,18 @@ via `python-dotenv` in `config/settings.py`).
     row, and spot-checked `/` and `/chat` for layout regressions
     (`ChatPage` sizes and scrolls itself independently, so it's
     unaffected by this change).
-15. **Tracked (2026-12-18, not started) — Advanced Search is legacy
-    JSP/jQuery code wearing a Vue wrapper, not a native Vue component.**
+15. **Tracked (2026-12-18, step 1 started 2026-12-31 — see point 19) —
+    Advanced Search is legacy JSP/jQuery code wearing a Vue wrapper, not
+    a native Vue component.**
     `AdvancedSearch.vue` dynamically loads a chain of legacy global-scope
-    scripts (`lib.js`, `search.js`, `knetmaps_adaptator.js`,
-    `jquery.dataTables.min.js` — `knetmaps-lib(-nojquery).min.js` and
-    `knetmaps.js` were dropped on 2026-12-28, see point 13: the graph
-    tab now renders through cytoscape.js/ESM instead, not through this
-    legacy-script bridge)
-    via `addPlugin()`, drives the result table and the 7-tab modal
-    through direct jQuery/Bootstrap v4 DOM manipulation, and bridges
+    scripts (`lib.js`, `search.js`, `jquery.dataTables.min.js` —
+    `knetmaps-lib(-nojquery).min.js` and `knetmaps.js` were dropped on
+    2026-12-28, see point 13: the graph tab now renders through
+    cytoscape.js/ESM instead, not through this legacy-script bridge;
+    `knetmaps_adaptator.js` itself was dropped on 2026-12-31, see point
+    19: the "View as graph" tab it drove is now a native Vue component)
+    via `addPlugin()`, drives the result table and the remaining 6-tab
+    modal through direct jQuery/Bootstrap v4 DOM manipulation, and bridges
     state through `window.ModalContext`/`window.SearchContext` globals
     (see point 12) rather than Vue's own reactivity. Points 13 and 14
     above, plus the `addPlugin()` ordering regression and the
@@ -550,14 +552,12 @@ via `python-dotenv` in `config/settings.py`).
     standard CSS instead of Bootstrap v4 data-API wiring) is the
     planned way to retire this whole bridge layer, but as its own
     separate, planned effort — scope includes the keyword form, the
-    paginated result table, and all 7 modal tabs (Proteins, Pathways,
-    Publications, Terms associated, View as graph, Expression, See
-    also), with the SPARQL Editor handoff (point 12, `(in Sparql)`) as
-    the highest-risk remaining part to reimplement without a
-    feature-parity regression (the "View as graph" tab's own render no
-    longer depends on jQuery as of point 13's 2026-12-28 fix, but the
-    tab's surrounding checkbox filter and the modal it sits in still
-    do).
+    paginated result table, and the remaining 6 modal tabs (Proteins,
+    Pathways, Publications, Terms associated, Expression, See also; the
+    7th, "View as graph", was migrated 2026-12-31, see point 19), with
+    the SPARQL Editor handoff (point 12, `(in Sparql)`) as the
+    highest-risk remaining part to reimplement without a feature-parity
+    regression.
 16. **✅ Added (2026-12-28) — SparqlEditor "Graph" tab, reusing point
     13's cytoscape.js integration.** `conceptGraph.ts` now exports a
     shared `mountGraph()` helper used by both `renderConceptGraph`
@@ -733,3 +733,78 @@ via `python-dotenv` in `config/settings.py`).
     added on the canvas (cytoscape never re-reads its container's size on
     its own after construction), as defense in depth against a similar
     squeeze from any future sibling or a window resize.
+19. **✅ Added (2026-12-31) — Advanced Search "View as graph" tab
+    migrated to native Vue, step 1 of point 15's planned rewrite.** The
+    tab is now a Vue "island" (`ViewAsGraphTab.vue`, mounted into the
+    legacy modal's `#graphViewResult` placeholder by
+    `viewAsGraphBridge.ts`'s `mountViewAsGraphTab()`/
+    `unmountViewAsGraphTab()`, called from `AdvancedSearch.vue`'s
+    `window.*` bridge and from `AdvancedSearchModal.vue`'s
+    `initModalContent()`/`onModalHidden()` cleanup points) instead of
+    jQuery DOM built by `lib.js:viewAsGraph()`. All 5 entity scripts'
+    `callViewAsGraph()` now just call `mountViewAsGraphTab(this.uri,
+    "graphViewResult")` — the per-entity-type `hiddenGraphRelations`
+    state (only `gene.js`/`protein.js` had it) is gone, replaced by a
+    URI-keyed exclude-list cache inside the bridge, and the relation-
+    filter checkbox bar is now shown uniformly for all 5 types instead
+    of only Gene/Protein (a deliberate, low-risk behavior widening).
+    `useConceptGraph.ts` is a framework-agnostic TypeScript port of
+    `knetmaps_adaptator.js`'s `KnetmapsAdaptator` class (no jQuery/
+    `URI.js`/`window.*` dependency, same cytoscape-native `{group,
+    data}` element shape), used by `ViewAsGraphTab.vue` through a duck-
+    typed jQuery-Deferred-alike (`{done(cb)}`) so `conceptGraph.ts`'s
+    `mountGraph`/`renderConceptGraph`/panel/expand-button code — already
+    modern as of points 13/16/18 — needed **zero changes** and is
+    reused as-is. Once this tab's new code was proven working,
+    `lib.js:viewAsGraph()`/`renderGraphRelationFilter()` and the whole
+    `knetmaps_adaptator.js` file (confirmed by grep to be otherwise
+    unreferenced) were deleted outright, along with its `addPlugin()`
+    load — the legacy jQuery/KnetMaps bridge described in point 15
+    stays loaded for the other 6 modal tabs only.
+    **Bug found and fixed along the way, present identically in the
+    legacy `knetmaps_adaptator.js`, not a regression from the port**:
+    `addConceptAndNode`'s style lookup (`CONCEPT_STYLES[ofType]`/
+    `KNETMAPS_STYLES.conceptStyle[concept.ofType]` in the legacy code)
+    had no fallback for a type absent from that table — true for any
+    `Ontology` term (no `CONCEPT_STYLES` entry exists for it at all) and
+    for any entity whose `describe4visualization` response carries no
+    `rdf:type` row whatsoever. The legacy code crashed outright in this
+    case (`Concept`'s constructor calling `.getName()` on `undefined`);
+    confirmed live against a real GO term (`GO:0005634`, "nucleus",
+    reached as the *central* entity of the tab — a case the legacy code
+    never handled, only ever reachable as a *linked* entity before,
+    where an unrecognized type is silently skipped rather than
+    rendered) via a real click. Fixed with a neutral fallback style
+    (`DEFAULT_CONCEPT_STYLE`) applied whenever a type isn't a
+    recognized key, keeping the real extracted type name when one
+    exists (so the side panel's "Type:" line stays accurate) and
+    falling back to the literal label `"Unknown"` only when the entity
+    has no type data at all — deliberately not `"Gene"`, which would
+    avoid the crash but assert a false biological type.
+    **Verified with real clicks per entity type**: Gene and Protein
+    (render, node panel, expand, relation-filter toggle — unchanged
+    from points 13/18's own verification, re-checked after this
+    rewrite); QTL (render + panel; the specific QTL used, `qtaro.qtl/
+    210`, has no graph relations at all, so expand/filter weren't
+    exercisable on it); Ontology (render + panel on `GO:0005634`
+    "nucleus", 245 `classifiedWith` relations, after the fix above —
+    no crash, panel correctly shows `Type: Unknown` rather than a false
+    `Gene`). **Pathway could not be exercised through the UI at all**:
+    confirmed via direct SPARQL queries against the live store that
+    there are zero `Metabolic_Pathway`/`Pathway_Identifier`/
+    `SIO_010532`-typed entities and zero `vocab:is_agent_in` triples —
+    a pre-existing data gap (the live store simply never had pathway
+    data loaded), already independently noted in
+    `src/assets/scripts/querypatterns.ts`'s own comments from an
+    earlier session, and unrelated to this change; `pathway.js`'s
+    `callViewAsGraph()` was updated identically to the other 4 scripts,
+    but its correctness for a real Pathway entity remains unverified
+    pending that data gap being addressed.
+    **Remaining scope of point 15's rewrite, unchanged**: the keyword
+    form, the paginated result table, and the other 6 modal tabs
+    (Proteins, Pathways, Publications, Terms associated, Expression,
+    See also) are still legacy jQuery/Bootstrap-v4 DOM built by
+    `gene.js`/`protein.js`/`qtl.js`/`pathway.js`/`ontology.js` and
+    bridged through `window.ModalContext`/`window.SearchContext` (point
+    12) — this migration only retired the "View as graph" tab and its
+    now-dead rendering dependency, not the bridge layer itself.
