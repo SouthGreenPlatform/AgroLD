@@ -7,11 +7,13 @@ import { WEB_APP_URL, FACETED_URL, SPAR_QL_ENDPOINT_URL } from '../assets/script
 import ArianThread from '@/components/shared/ArianThread.vue';
 import { useSpeciesStore } from '@/stores/species';
 import { renderConceptGraph } from '@/assets/scripts/conceptGraph';
+import { mountViewAsGraphTab } from '@/assets/scripts/viewAsGraphBridge';
 
 declare global {
   interface Window {
     __chatMO?: MutationObserver;
     getSpeciesTaxonScope?: () => string[];
+    mountViewAsGraphTab?: typeof mountViewAsGraphTab;
   }
 }
 
@@ -28,6 +30,14 @@ window.getSpeciesTaxonScope = () => speciesStore.selectedTaxonIds;
 // addPlugin() chain below for why the old KnetMaps.js/jQuery renderer is
 // gone entirely rather than patched again.
 window.renderConceptGraph = renderConceptGraph;
+
+// Each entity script's callViewAsGraph (gene.js, protein.js, qtl.js,
+// pathway.js, ontology.js) calls this instead of lib.js's own
+// viewAsGraph() -- see CLAUDE.md point 15 (step 1 of the Advanced Search
+// native-Vue migration): the "View as graph" tab's own fetch/render logic
+// now lives in ViewAsGraphTab.vue + useConceptGraph.ts, mounted as a Vue
+// island into the entity script's #graphViewResult placeholder.
+window.mountViewAsGraphTab = mountViewAsGraphTab;
 
 
 const variables = `
@@ -62,9 +72,12 @@ const variables = `
   // plugins (qtip/cxtmenu/the cytoscape plugin), so both loads, and the
   // jQuery conflict they caused, are simply removed rather than patched
   // again.
+  // knetmaps_adaptator.js itself (the KnetmapsAdaptator class) is gone
+  // too, step 4 of the same point 15 migration: every entity script's
+  // callViewAsGraph() now calls mountViewAsGraphTab() (useConceptGraph.ts,
+  // a TS port of that same class, with no jQuery/window.* dependency).
   await addPlugin("/scripts/lib.js", variables);
   await addPlugin("/scripts/search.js");
-  await addPlugin("/scripts/knetmaps_adaptator.js");
   await addPlugin("/scripts/jquery.dataTables.min.js");
   await addPlugin("/scripts/advanced-search/gene.js");
   await addPlugin("/scripts/advanced-search/ontology.js");
