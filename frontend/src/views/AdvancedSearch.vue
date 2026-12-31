@@ -50,7 +50,7 @@ window.mountPaginatedResultTab = mountPaginatedResultTab;
 
 // Publications tab (citation list, not a generic entity table): gene.js
 // and protein.js's searchPublications call this instead of lib.js's
-// displayPublications().
+// now-removed displayPublications().
 window.mountPublicationsTab = mountPublicationsTab;
 
 
