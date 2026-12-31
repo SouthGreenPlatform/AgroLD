@@ -1,8 +1,4 @@
 var protein = {
-    currentOrthologyPage : 0,
-    currentOrthologyRelation : "",
-    currentPpiPage : 0,
-    currentPpiMinScore : "",
     html:'<nav id="proteinPage" class="nav nav-tabs flex-column flex-sm-row advs">\
                 <div id="geneContainer">\
                     <span id="genePageBtns" class="pageNavBtns"><a class="flex-sm-fill text-sm-center nav-link active o-geneResult" href="javascript:void(0)" id="gene"> is encoded by </a></span>\
@@ -70,9 +66,9 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', \"\") AS ?Id) \
     },
     addEvents :function() {
         $("#gene").attr("onclick", "invoke('searchGenesEncodingProtein')");
-        $("#ppi").attr("onclick", "invoke('searchPpi'," + this.currentPpiPage + ")");
+        $("#ppi").attr("onclick", "invoke('searchPpi')");
         $("#ontology").attr("onclick", "invoke('searchOntologyTermsAssociatedWithProtein')");
-        $("#orthology").attr("onclick", "invoke('searchOrthologsAndParalogs'," + this.currentOrthologyPage + ")");
+        $("#orthology").attr("onclick", "invoke('searchOrthologsAndParalogs')");
         $("#publication").attr("onclick", "invoke('searchPublications')");
         $("#graphView").attr("onclick", "invoke('callViewAsGraph')");
     },
@@ -87,23 +83,25 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', \"\") AS ?Id) \
             return fetchApiJSON("/genes/encoding-protein/?proteinId=" + encodeURIComponent(proteinId) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page);
         }, type, DEFAULT_PAGE_SIZE);
     },
-    searchPpi:function(page) {
-        this.currentPpiPage = page;
+    searchPpi:function() {
+        // Migrated to a native Vue island (CLAUDE.md point 15 continued):
+        // the min-score filter is now owned by the component itself, same
+        // as its page/loading/error state.
         var type = "protein"; // interaction partners are always Protein entities
-        var resultId = "ppiResult";
-        displayHoldMessage("#" + resultId);
-        var tthis=this;
-        var url = "/proteins/ppi/?proteinId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page;
-        if (this.currentPpiMinScore !== "") {
-            url += "&minScore=" + encodeURIComponent(this.currentPpiMinScore);
-        }
-        fetchApiJSON(url)
-            .then(function (rows) {
-                buildResultTable(rows, resultId);
-                tthis.displayInformation(rows, page, resultId, "searchPpi");
-                processHtmlResult(type);
-                renderPpiMinScoreFilter(tthis, resultId);
-            });
+        var proteinId = ModalContext.id;
+        mountPaginatedResultTab(
+            "ppiResult",
+            function (page, minScore) {
+                var url = "/proteins/ppi/?proteinId=" + encodeURIComponent(proteinId) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page;
+                if (minScore !== "") {
+                    url += "&minScore=" + encodeURIComponent(minScore);
+                }
+                return fetchApiJSON(url);
+            },
+            type,
+            DEFAULT_PAGE_SIZE,
+            { kind: "number", label: "Min score (/1000)", min: 0, max: 1000, step: 10 }
+        );
     },
     searchOntologyTermsAssociatedWithProtein:function() {
         // Migrated to a native Vue island (CLAUDE.md point 15 continued).
@@ -113,23 +111,33 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', \"\") AS ?Id) \
             return fetchApiJSON("/ontologies/terms/associated-with-protein/?proteinId=" + encodeURIComponent(proteinId) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page);
         }, type, DEFAULT_PAGE_SIZE);
     },
-    searchOrthologsAndParalogs:function(page) {
-        this.currentOrthologyPage = page;
+    searchOrthologsAndParalogs:function() {
+        // Migrated to a native Vue island (CLAUDE.md point 15 continued):
+        // the relation filter (All/Ortholog/Paralog) is now owned by the
+        // component itself, same as its page/loading/error state.
         var type = "gene"; // orthologs/paralogs are always Gene entities
-        var resultId = "orthologyResult";
-        displayHoldMessage("#" + resultId);
-        var tthis=this;
-        var url = "/proteins/orthologs-paralogs/?proteinId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page;
-        if (this.currentOrthologyRelation) {
-            url += "&relation=" + encodeURIComponent(this.currentOrthologyRelation);
-        }
-        fetchApiJSON(url)
-            .then(function (rows) {
-                buildResultTable(rows, resultId);
-                tthis.displayInformation(rows, page, resultId, "searchOrthologsAndParalogs");
-                processHtmlResult(type);
-                renderOrthologyRelationFilter(tthis, resultId);
-            });
+        var proteinId = ModalContext.id;
+        mountPaginatedResultTab(
+            "orthologyResult",
+            function (page, relation) {
+                var url = "/proteins/orthologs-paralogs/?proteinId=" + encodeURIComponent(proteinId) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page;
+                if (relation) {
+                    url += "&relation=" + encodeURIComponent(relation);
+                }
+                return fetchApiJSON(url);
+            },
+            type,
+            DEFAULT_PAGE_SIZE,
+            {
+                kind: "select",
+                label: "Relation",
+                options: [
+                    { value: "", label: "All" },
+                    { value: "ortholog", label: "Ortholog" },
+                    { value: "paralog", label: "Paralog" }
+                ]
+            }
+        );
     },
     searchPublications:function() {
         displayHoldMessage("#publicationResult");
@@ -137,11 +145,5 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', \"\") AS ?Id) \
             .then(function (json) {
                 displayPublications(json, "publicationResult");
             });
-    },
-    displayInformation: function(rows, page, where, functionName) {
-        var nbResults = rows.length;
-        var previousBtnId = "previousPage";
-        var nextBtnId = "nextPage";
-        addNavButtons(nbResults, page, where, previousBtnId, nextBtnId, String(functionName));
     }
 }
