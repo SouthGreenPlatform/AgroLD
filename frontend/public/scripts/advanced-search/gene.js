@@ -1,5 +1,4 @@
 var gene = {
-  currentPublicationPage: 0,
   uri: "",
   getDescription: function (uri) {
     this.uri = uri;
@@ -29,8 +28,8 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
   addEvents: function () {
     $("#protein").attr("onclick", "invoke('searchProteinsEncodedByGene')");
     $("#regulators").attr("onclick", "invoke('searchRegulators')");
-    $("#publication").attr("onclick", "invoke('searchPublications'," + this.currentPublicationPage + ")");
-    $("#ontology").attr("onclick", "invoke('searchOntologicalTerms'," + this.currentPublicationPage + ")");
+    $("#publication").attr("onclick", "invoke('searchPublications')");
+    $("#ontology").attr("onclick", "invoke('searchOntologicalTerms')");
     $("#orthology").attr("onclick", "invoke('searchOrthologsAndParalogs')");
     $("#graphView").attr("onclick", "invoke('callViewAsGraph')");
     $("#expression").attr("onclick", "invoke('viewExpression')");
@@ -83,14 +82,17 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
     <li><a href="http://ic4r.org/genes/IC4R-' + gene_name + '" target="_blank">IC4R  Information Commons for Rice</a></li>\n\
     </ul>');
   },
-  searchPublications: function (page) {
-    this.currentPublicationPage = page;
-    var type = "publication";
-    displayHoldMessage("#" + type + "Result");
-    fetchApiJSON("/genes/publications/?geneId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page)
-      .then(function (rows) {
-        displayPublications(rows, type + "Result");
-      });
+  searchPublications: function () {
+    // Migrated to a native Vue island (CLAUDE.md point 15 continued): a
+    // single pageSize=500 request (the backend's MAX_PAGE_SIZE) returns the
+    // complete list in one shot. No real gene currently has more than 500
+    // linked publications, and the underlying SPARQL query has no stable
+    // ORDER BY, so true pagination (LIMIT/OFFSET page by page) isn't safe
+    // here anyway -- see CLAUDE.md for details.
+    var geneId = ModalContext.id;
+    mountPublicationsTab("publicationResult", function () {
+      return fetchApiJSON("/genes/publications/?geneId=" + encodeURIComponent(geneId) + "&pageSize=500&page=0");
+    });
   },
   searchOrthologsAndParalogs: function () {
     // Migrated to a native Vue island (CLAUDE.md point 15 continued): the

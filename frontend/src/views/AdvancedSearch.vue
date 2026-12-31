@@ -8,7 +8,7 @@ import ArianThread from '@/components/shared/ArianThread.vue';
 import { useSpeciesStore } from '@/stores/species';
 import { renderConceptGraph } from '@/assets/scripts/conceptGraph';
 import { mountViewAsGraphTab } from '@/assets/scripts/viewAsGraphBridge';
-import { mountPaginatedResultTab } from '@/assets/scripts/paginatedResultTabBridge';
+import { mountPaginatedResultTab, mountPublicationsTab } from '@/assets/scripts/paginatedResultTabBridge';
 
 declare global {
   interface Window {
@@ -16,6 +16,7 @@ declare global {
     getSpeciesTaxonScope?: () => string[];
     mountViewAsGraphTab?: typeof mountViewAsGraphTab;
     mountPaginatedResultTab?: typeof mountPaginatedResultTab;
+    mountPublicationsTab?: typeof mountPublicationsTab;
   }
 }
 
@@ -46,6 +47,11 @@ window.mountViewAsGraphTab = mountViewAsGraphTab;
 // pathway.js, ontology.js) calls this instead of lib.js's
 // buildResultTable()/processHtmlResult()/addNavButtons() trio.
 window.mountPaginatedResultTab = mountPaginatedResultTab;
+
+// Publications tab (citation list, not a generic entity table): gene.js
+// and protein.js's searchPublications call this instead of lib.js's
+// displayPublications().
+window.mountPublicationsTab = mountPublicationsTab;
 
 
 const variables = `

@@ -140,10 +140,13 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', \"\") AS ?Id) \
         );
     },
     searchPublications:function() {
-        displayHoldMessage("#publicationResult");
-        fetchApiJSON("/proteins/publications/?proteinId=" + encodeURIComponent(ModalContext.id))
-            .then(function (json) {
-                displayPublications(json, "publicationResult");
-            });
+        // Migrated to a native Vue island (CLAUDE.md point 15 continued):
+        // this endpoint has never taken page/pageSize -- it already returns
+        // every linked publication in one shot, same shape mountPublicationsTab
+        // expects.
+        var proteinId = ModalContext.id;
+        mountPublicationsTab("publicationResult", function () {
+            return fetchApiJSON("/proteins/publications/?proteinId=" + encodeURIComponent(proteinId));
+        });
     }
 }
