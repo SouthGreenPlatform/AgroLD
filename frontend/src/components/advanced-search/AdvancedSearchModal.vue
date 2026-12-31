@@ -1,6 +1,7 @@
 <script setup lang="js">
 import { onMounted, onUnmounted } from 'vue';
 import { unmountViewAsGraphTab } from '@/assets/scripts/viewAsGraphBridge';
+import { unmountAllPaginatedResultTabs } from '@/assets/scripts/paginatedResultTabBridge';
 
 var MODAL_OPEN = 0;
 
@@ -36,6 +37,7 @@ window.ModalContext.notFound = function () {
 function onModalHidden() {
   MODAL_OPEN = 0;
   unmountViewAsGraphTab();
+  unmountAllPaginatedResultTabs();
   for (var i in ModalContext.ACTIVE)
     if (ModalContext.ACTIVE.hasOwnProperty(i) && typeof ModalContext.ACTIVE[i] === 'number')
       ModalContext.ACTIVE[i] = 0;
@@ -83,10 +85,12 @@ function initModalContent(n) {
   else
     ModalContext.ACTIVE = window[n];
   WaitingModal(0);
-  // Tear down any "View as graph" island mounted for the previously open
-  // entity before this wholesale jQuery .html() replacement rips its DOM
-  // out from under it (it has no other way to know this happened).
+  // Tear down any "View as graph"/paginated-table island mounted for the
+  // previously open entity before this wholesale jQuery .html() replacement
+  // rips its DOM out from under it (it has no other way to know this
+  // happened).
   unmountViewAsGraphTab();
+  unmountAllPaginatedResultTabs();
   // actif context inject it HTML { gene, protein, ... }
   $('.modal-result').html(ModalContext.ACTIVE.html);
   //graphicalInitialisation();

@@ -8,12 +8,14 @@ import ArianThread from '@/components/shared/ArianThread.vue';
 import { useSpeciesStore } from '@/stores/species';
 import { renderConceptGraph } from '@/assets/scripts/conceptGraph';
 import { mountViewAsGraphTab } from '@/assets/scripts/viewAsGraphBridge';
+import { mountPaginatedResultTab } from '@/assets/scripts/paginatedResultTabBridge';
 
 declare global {
   interface Window {
     __chatMO?: MutationObserver;
     getSpeciesTaxonScope?: () => string[];
     mountViewAsGraphTab?: typeof mountViewAsGraphTab;
+    mountPaginatedResultTab?: typeof mountPaginatedResultTab;
   }
 }
 
@@ -38,6 +40,12 @@ window.renderConceptGraph = renderConceptGraph;
 // now lives in ViewAsGraphTab.vue + useConceptGraph.ts, mounted as a Vue
 // island into the entity script's #graphViewResult placeholder.
 window.mountViewAsGraphTab = mountViewAsGraphTab;
+
+// Same idea for the generic paginated-table tabs migrated in this step
+// (point 15 continued): each migrated searchX (gene.js, protein.js,
+// pathway.js, ontology.js) calls this instead of lib.js's
+// buildResultTable()/processHtmlResult()/addNavButtons() trio.
+window.mountPaginatedResultTab = mountPaginatedResultTab;
 
 
 const variables = `

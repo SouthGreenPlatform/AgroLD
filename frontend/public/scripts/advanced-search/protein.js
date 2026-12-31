@@ -1,6 +1,4 @@
 var protein = {
-    currentGenePage : 0,
-    currentOntologyPage : 0,
     currentOrthologyPage : 0,
     currentOrthologyRelation : "",
     currentPpiPage : 0,
@@ -71,9 +69,9 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', \"\") AS ?Id) \
         });
     },
     addEvents :function() {
-        $("#gene").attr("onclick", "invoke('searchGenesEncodingProtein'," + this.currentGenePage + ")");
+        $("#gene").attr("onclick", "invoke('searchGenesEncodingProtein')");
         $("#ppi").attr("onclick", "invoke('searchPpi'," + this.currentPpiPage + ")");
-        $("#ontology").attr("onclick", "invoke('searchOntologyTermsAssociatedWithProtein'," + this.currentOntologyPage + ")");
+        $("#ontology").attr("onclick", "invoke('searchOntologyTermsAssociatedWithProtein')");
         $("#orthology").attr("onclick", "invoke('searchOrthologsAndParalogs'," + this.currentOrthologyPage + ")");
         $("#publication").attr("onclick", "invoke('searchPublications')");
         $("#graphView").attr("onclick", "invoke('callViewAsGraph')");
@@ -81,18 +79,13 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', \"\") AS ?Id) \
         callViewAsGraph: function () {
             mountViewAsGraphTab(this.uri, "graphViewResult");
         },
-    searchGenesEncodingProtein:function(page) {
-        this.currentGenePage = page;
+    searchGenesEncodingProtein:function() {
+        // Migrated to a native Vue island (CLAUDE.md point 15 continued).
         var type = "gene";
-        displayHoldMessage("#" + type + "Result");
-        var tthis=this;
-        fetchApiJSON("/genes/encoding-protein/?proteinId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page)
-            .then(function (rows) {
-                var resultId = type + "Result";
-                buildResultTable(rows, resultId);
-                tthis.displayInformation(rows, page, resultId, "searchGenesEncodingProtein");
-                processHtmlResult(type);
-            });
+        var proteinId = ModalContext.id;
+        mountPaginatedResultTab("geneResult", function (page) {
+            return fetchApiJSON("/genes/encoding-protein/?proteinId=" + encodeURIComponent(proteinId) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page);
+        }, type, DEFAULT_PAGE_SIZE);
     },
     searchPpi:function(page) {
         this.currentPpiPage = page;
@@ -112,18 +105,13 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', \"\") AS ?Id) \
                 renderPpiMinScoreFilter(tthis, resultId);
             });
     },
-    searchOntologyTermsAssociatedWithProtein:function(page) {
-        this.currentOntologyPage = page;
+    searchOntologyTermsAssociatedWithProtein:function() {
+        // Migrated to a native Vue island (CLAUDE.md point 15 continued).
         var type = "ontology";
-        displayHoldMessage("#" + type + "Result");
-        var tthis=this;
-        fetchApiJSON("/ontologies/terms/associated-with-protein/?proteinId=" + encodeURIComponent(ModalContext.id) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page)
-            .then(function (rows) {
-                var resultId = type + "Result";
-                buildResultTable(rows, resultId);
-                tthis.displayInformation(rows, page, resultId, "searchOntologyTermsAssociatedWithProtein");
-                processHtmlResult(type);
-            });
+        var proteinId = ModalContext.id;
+        mountPaginatedResultTab("ontologyResult", function (page) {
+            return fetchApiJSON("/ontologies/terms/associated-with-protein/?proteinId=" + encodeURIComponent(proteinId) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page);
+        }, type, DEFAULT_PAGE_SIZE);
     },
     searchOrthologsAndParalogs:function(page) {
         this.currentOrthologyPage = page;
