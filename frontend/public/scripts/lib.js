@@ -362,35 +362,6 @@ function dispalyHeader(eltType, json) {
     }
     return true;
 }
-/**
- * 
- * @param {type} data: JSON Array
- * @param {type} tableId: existing and empty table
- * @returns {undefined}
- */
-function simpleDataDisplay(data, tableId) {
-    //console.log("simpleDataDisplay:" + JSON.stringify(data));
-    var keys = Object.keys(data[0]);
-    var table = $('#' + tableId);
-    $(table).append("<thead></thead>");//<></>
-    var thead = $(table).children("thead").last();
-    $(thead).append("<tr></tr>");
-    var row = $(thead).children("tr").last();
-    for (i = 0; i < keys.length; i++) {
-        $(row).append("<th>" + keys[i] + "</th>");
-    }
-    $(table).append("<tbody></tbody>");
-    var tbody = $(table).children("tbody").last();
-    for (i = 0; i < data.length; i++) {
-        $(tbody).append("<tr></tr>");
-        var row = $(tbody).children().last();
-        var elt = data[i];
-        for (j = 0; j < keys.length; j++) {
-            $(row).append('<td style="word-wrap:break-word;">' + escapeHtml(JSON.stringify(elt[keys[j]]).replace(/,/gi, " , ")) + "</td>");
-        }
-    }
-    $(table).DataTable();
-}
 
 function processHtmlResult(entitiesType) {
     var tables = $("table.resultsTable");

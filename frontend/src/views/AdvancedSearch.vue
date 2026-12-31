@@ -100,7 +100,6 @@ const variables = `
   // a TS port of that same class, with no jQuery/window.* dependency).
   await addPlugin("/scripts/lib.js", variables);
   await addPlugin("/scripts/search.js");
-  await addPlugin("/scripts/jquery.dataTables.min.js");
   await addPlugin("/scripts/advanced-search/gene.js");
   await addPlugin("/scripts/advanced-search/ontology.js");
   await addPlugin("/scripts/advanced-search/pathway.js");
@@ -147,7 +146,6 @@ const variables = `
 @import 'https://fonts.googleapis.com/css?family=Kanit|Play';
 @import '@/assets/css/css-loader.css';
 @import '@/assets/css/search.css';
-@import '@/assets/css/jquery.dataTables.min.css';
 @import '@/assets/css/advSearch.css';
 
 .foowrap {
