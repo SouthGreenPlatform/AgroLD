@@ -94,7 +94,13 @@ def get_onto_terms_associated_with_gene_gramene(gene_id: str) -> list[dict]:
         if str(entry.get("_id", "")).lower() != gene_id.lower():
             continue
         annotations = entry.get("annotations", {})
+        # A gene commonly carries more than one ontology's worth of
+        # annotations at once (confirmed live: AT4G08920 has both GO and PO
+        # entries) -- merge all three instead of returning on the first
+        # non-empty one, which used to silently drop the rest.
+        merged: list[dict] = []
         for onto in ("GO", "PO", "TO"):
             if onto in annotations:
-                return annotations[onto].get("entries", [])
+                merged.extend(annotations[onto].get("entries", []))
+        return merged
     return []

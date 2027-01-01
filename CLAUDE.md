@@ -1294,50 +1294,95 @@ via `python-dotenv` in `config/settings.py`).
       Publications' EuropePMC dependency in point 22.
     `npx vue-tsc --noEmit` and `npm run build` both pass cleanly
     (correction: `--noEmit` was later found to be a no-op here, see point 28).
-24. **Tracked (2026-12-31, not started) — Gramene's REST API has moved
-    on to a new version (`v70`) that is not backward-compatible with
-    the query shape `core/external_services.py:
-    get_onto_terms_associated_with_gene_gramene` sends; the configured
-    `v58` (`GRAMENE_GENES_URL`, default
-    `http://data.gramene.org/v58/genes`) still works today, but nothing
-    guarantees it stays up.** Found while checking the user's suspicion
-    that the Gramene service might be deprecated (point 23's "Known
-    limitations" — it wasn't, `v58` answered fine), which led to
-    testing `v70` directly:
-    - `https://data.gramene.org/mcp/v70` is **not** a REST endpoint at
-      all — it's an MCP (Model Context Protocol) server
-      (`gramene-mcp`, per its own `/mcp/v70` status response), a bridge
-      for AI agents to call Gramene as tools, unrelated to this
-      backend's plain HTTP integration.
-    - The real REST API at `https://data.gramene.org/v70/genes` exists,
-      but the current query (`{"q": gene_id, "bedFeature": "gene",
-      "bedCombiner": "canonical"}`) returns an **empty array** for any
-      gene id tried, including a free-text description word
-      (`q=cryptochrome` also empty) — `q` no longer matches on gene id
-      the way it did on `v58`. The working replacement, confirmed live:
-      `idList=<gene_id>` (e.g.
-      `https://data.gramene.org/v70/genes?idList=AT4G08920` returns the
-      expected single entry).
-    - The response **shape** also changed: `v58`'s top-level
-      `"annotations": {"GO": {"entries": [...]}, "PO": {...}}` is gone
-      on `v70` — GO/PO data is now folded into the generic `"xrefs"`
-      array instead, as `{"db": "GO", "ids": [["GO:0009785", "IEA"],
-      ...]}` (confirmed for `AT4G08920`: 62 GO and 37 PO entries this
-      way, no `TO` entry for this particular gene). The current parsing
-      code (`entry.get("annotations", {})`) would silently find
-      nothing under this shape, the same failure mode as point 23's
-      "looks identical to no terms found" limitation — not a crash,
-      just quietly wrong data.
-    **Not fixed** (the user chose, for now, to only document this,
-    not touch the backend): if `v58` is ever retired, both
-    `get_onto_terms_associated_with_gene_gramene` (Gene's "Terms
-    associated" tab — point 23) and any other caller of
-    `GRAMENE_GENES_URL` would need the query param switched to
-    `idList` and the parsing switched from `annotations` to scanning
-    `xrefs` for `db in ("GO", "PO", "TO")` — which would also be the
-    right moment to fix point 23's separate "returns only the first
-    non-empty ontology" bug in the same function, since both touch the
-    same parsing code.
+    **✅ Both backend limitations above fixed (2027-01-01), together with
+    point 24's tracked item, after the user suggested replacing the
+    Gramene call outright with local SPARQL** (AgroLD's own store has
+    since loaded at least GO annotations, which it hadn't at the time of
+    the original investigation) — see point 24 for what was checked and
+    what was actually implemented; that investigation found the "only
+    the first non-empty ontology" limitation above applies identically
+    to the still-broken `expressed_in`/`expressed_at` bridging gap noted
+    earlier in this point, both fixed in the same change.
+24. **✅ Fixed (2027-01-01), superseded from its original "Gramene v58→v70
+    migration" framing — Gramene's GO/PO/TO lookup now merges with a
+    local SPARQL lookup, fixing point 23's "only the first non-empty
+    ontology" bug and its `expressed_in`/`expressed_at` gene-to-protein
+    bridging gap at the same time.** This point originally tracked
+    Gramene's REST API having moved on to a new version (`v70`) not
+    backward-compatible with the query shape
+    `get_onto_terms_associated_with_gene_gramene` sends. **Correcting
+    that original finding**: re-tested live while scoping this fix,
+    `v70`'s `annotations.GO/PO.entries` shape is in fact identical to
+    `v58`'s (same `id`/`name`/`namespace`/`def`/`subset`/`evidence_code`
+    fields) — the original claim that this shape was replaced by a
+    sparser `xrefs` array (id + evidence code only, no text) was wrong;
+    `xrefs` exists on both versions too, alongside `annotations`, not
+    instead of it. Only the query param (`q=` → `idList=`) would need to
+    change for a `v70` migration — not attempted here, since the user's
+    own suggestion below made the external dependency itself unnecessary
+    for GO, which matters more than which Gramene version is called.
+    **What was actually checked and done instead**: the user pointed out
+    AgroLD's own SPARQL store now has GO annotations loaded that it
+    didn't when `_get_onto_terms_associated_with_gene_sparql` was
+    written (point 23). Confirmed live before changing anything:
+    - The real local path is `gene -sio:SIO_010078-> protein
+      -(any relation)-> term`, the same encodes-bridge
+      `genes/dao.py`'s own publications lookup already uses — a gene
+      never carries these relations directly (0 triples, confirmed for
+      `AT4G08920` itself). The relation linking protein to term varies
+      by how that species' data was loaded: `vocab:classifiedWith` for
+      Arabidopsis (5.5M triples store-wide), `rdfs:seeAlso` for wheat
+      (per `querypatterns.ts`'s own existing comment) — matching any
+      predicate and filtering on the term's own IRI, the same
+      predicate-agnostic style `get_onto_terms_associated_with_protein`
+      already uses, is what actually finds them regardless of which one
+      a given species used.
+    - **GO**: well covered locally — for `AT4G08920`/`Q43125`, local
+      SPARQL alone returns 54 distinct GO terms, *more* than Gramene's
+      42 for the same gene.
+    - **PO and TO**: confirmed **absent from the local store entirely**
+      (0 triples, any predicate tried) — migrating to local-only would
+      have silently dropped the 33 PO entries Gramene has for this same
+      gene. `evidence_code` is also absent locally (confirmed by an
+      existing code comment: the older `vocab:evidence_code` predicate
+      this mirrors already has zero triples store-wide).
+    - Coverage isn't uniform either: a sampled rice gene
+      (`LOC_Os01g62510`) has no `sio:SIO_010078` link to any protein at
+      all, so the local lookup alone would return nothing for it, same
+      as it already does for the wheat transcripts `querypatterns.ts`
+      reaches (no gene bridges to them via `SIO_010078`).
+    Given this — local GO is richer for some genes, Gramene alone still
+    covers PO/TO and genes with no local protein bridge, coverage isn't
+    symmetric — the user chose to **merge both sources** rather than
+    replace one with the other (**option 2** of three offered: local-only,
+    merge, or just correct the v70 documentation and keep Gramene as is).
+    **Implementation**: `core/external_services.py:
+    get_onto_terms_associated_with_gene_gramene` now merges all
+    non-empty `GO`/`PO`/`TO` entries instead of returning on the first
+    one found — fixes point 23's bug directly. `ontologies/dao.py:
+    _get_onto_terms_associated_with_gene_sparql` (the function
+    `get_onto_terms_associated_with_gene` already merges Gramene's
+    result with, de-duplicated by term id) is rewritten to the
+    `SIO_010078`/predicate-agnostic query above instead of its old,
+    always-empty `participates_in`/`located_in`/`has_function`/
+    `expressed_in`/`expressed_at` union — fixes point 23's bridging gap
+    for the predicates that did carry data. `namespace`/`def` are
+    `OPTIONAL` (a term is still reported by id/name if either is
+    missing); `evidence_code` isn't selected, since it isn't stored
+    locally at all — same as a genuinely absent key elsewhere, the tab
+    already renders it blank (point 18). Verified live:
+    `GET /api/ontologies/terms/associated-with-gene/?geneId=AT4G08920`
+    now returns 113 rows (up from 42), no duplicate ids, spanning both
+    GO and PO namespaces (`plant_anatomy`/
+    `plant_structure_development_stage` among them, confirming the
+    Gramene-merge fix); the same endpoint for `LOC_Os01g62510` still
+    returns `200 []`, not an error, confirming a gene with no local
+    bridge and no Gramene match degrades the same way as before. Covered
+    by 4 new tests: 2 in `core/tests.py`
+    (`GrameneOntoTermsMergeTests`, mocking `requests.get`) and 2 in a new
+    `ontologies/tests.py` (`OntoTermsAssociatedWithGeneSparqlTests`,
+    mocking `execute_select`) — the first tests for that app. Full
+    backend suite: 45/45 pass.
 25. **✅ Added (2027-01-01) — Advanced Search's Gene "Expression" tab
     migrated to native Vue, step 6 of point 15's planned rewrite.**
     Gene-only (confirmed via `grep`: no other entity script has an
