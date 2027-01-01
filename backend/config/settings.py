@@ -2,18 +2,51 @@ import os
 from pathlib import Path
 
 from corsheaders.defaults import default_headers
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "insecure-dev-key-change-me")
 DEBUG = os.environ.get("DJANGO_DEBUG", "false").lower() == "true"
 
-ALLOWED_HOSTS = [
-    h.strip() for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "*").split(",") if h.strip()
-]
+# Outside of debug mode, an unset or placeholder DJANGO_SECRET_KEY must fail
+# the app at startup rather than silently run with a key anyone can read in
+# this repo's own history (the .env.example placeholder included) or guess.
+_INSECURE_SECRET_KEYS = {"", "insecure-dev-key-change-me", "change-me-in-production"}
+_secret_key = os.environ.get("DJANGO_SECRET_KEY", "")
+if _secret_key in _INSECURE_SECRET_KEYS:
+    if not DEBUG:
+        raise ImproperlyConfigured(
+            "DJANGO_SECRET_KEY must be set to a real, unique secret when "
+            "DJANGO_DEBUG is not true: no insecure fallback or placeholder "
+            "value is accepted outside of debug mode. For local "
+            "development, set DJANGO_DEBUG=true instead. Otherwise, "
+            "generate a real secret with: python -c \"from "
+            "django.core.management.utils import get_random_secret_key as "
+            'k; print(k())"'
+        )
+    _secret_key = "insecure-dev-key-change-me"
+SECRET_KEY = _secret_key
+
+# Same idea for ALLOWED_HOSTS: '*' is fine for local development, but an
+# unset value must not silently become '*' once the app is actually
+# running in production (DEBUG=false). Explicitly setting it to '*' is
+# still allowed -- that is a deliberate operator choice, not a silent
+# default.
+_allowed_hosts_raw = os.environ.get("DJANGO_ALLOWED_HOSTS", "")
+if not _allowed_hosts_raw:
+    if not DEBUG:
+        raise ImproperlyConfigured(
+            "DJANGO_ALLOWED_HOSTS must be set (comma-separated) when "
+            "DJANGO_DEBUG is not true: no '*' fallback is used outside of "
+            "debug mode. For local development, set DJANGO_DEBUG=true "
+            "instead. Otherwise, set it to the real host(s), e.g. "
+            "DJANGO_ALLOWED_HOSTS=agrold.southgreen.fr"
+        )
+    _allowed_hosts_raw = "*"
+ALLOWED_HOSTS = [h.strip() for h in _allowed_hosts_raw.split(",") if h.strip()]
 
 INSTALLED_APPS = [
     "django.contrib.contenttypes",

@@ -2,6 +2,9 @@
 sparql_client.is_read_only_query. Pure functions, no network/DB — must use
 SimpleTestCase: this project has no DATABASES configured (see
 config/settings.py), so django.test.TestCase fails at setup."""
+import os
+from pathlib import Path
+
 from django.test import SimpleTestCase
 
 from core.sparql_client import _taxon_graph_filter, is_read_only_query
@@ -137,3 +140,69 @@ class IsReadOnlyQueryTests(SimpleTestCase):
             "SELECT * WHERE { ?s ?p ?o } ; INSERT DATA { <a> <b> <c> }",
         ]:
             self.assertFalse(is_read_only_query(query))
+
+
+class SettingsSecretKeyAndAllowedHostsTests(SimpleTestCase):
+    """config/settings.py must refuse to start in production (DJANGO_DEBUG
+    not true) with no real DJANGO_SECRET_KEY/DJANGO_ALLOWED_HOSTS, rather
+    than silently falling back to an insecure default -- each scenario is
+    exercised in its own subprocess (django.conf.settings is a lazy
+    singleton: re-importing it in-process wouldn't re-run settings.py)."""
+
+    def _run_with_env(self, debug, secret_key="", allowed_hosts=""):
+        import subprocess
+        import sys
+
+        backend_dir = Path(__file__).resolve().parent.parent
+        # Every one of these three vars is passed explicitly, secret_key
+        # and allowed_hosts included when a scenario wants them "unset"
+        # (passed as ""): load_dotenv() in settings.py only ever fills in
+        # a key that is *absent* from the subprocess's env, so leaving
+        # either of them out here would let the real backend/.env this
+        # developer's machine has (whatever it holds) silently answer for
+        # it instead of the deliberately empty value this test means to
+        # exercise.
+        env = {
+            "PATH": os.environ.get("PATH", ""),
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "DJANGO_DEBUG": "true" if debug else "false",
+            "DJANGO_SECRET_KEY": secret_key,
+            "DJANGO_ALLOWED_HOSTS": allowed_hosts,
+        }
+        return subprocess.run(
+            [sys.executable, "manage.py", "check"],
+            cwd=backend_dir,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    def test_refuses_to_start_with_no_secret_key_outside_debug(self):
+        result = self._run_with_env(debug=False, allowed_hosts="example.org")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("DJANGO_SECRET_KEY", result.stderr)
+
+    def test_refuses_placeholder_secret_key_outside_debug(self):
+        result = self._run_with_env(
+            debug=False,
+            secret_key="change-me-in-production",
+            allowed_hosts="example.org",
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("DJANGO_SECRET_KEY", result.stderr)
+
+    def test_refuses_to_start_with_no_allowed_hosts_outside_debug(self):
+        result = self._run_with_env(debug=False, secret_key="a-real-unique-secret")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("DJANGO_ALLOWED_HOSTS", result.stderr)
+
+    def test_starts_with_real_secret_and_hosts_outside_debug(self):
+        result = self._run_with_env(
+            debug=False, secret_key="a-real-unique-secret", allowed_hosts="example.org"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_falls_back_to_insecure_defaults_in_debug_mode(self):
+        result = self._run_with_env(debug=True)
+        self.assertEqual(result.returncode, 0, result.stderr)

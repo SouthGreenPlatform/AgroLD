@@ -114,6 +114,11 @@ cp .env.example .env   # then adjust SPARQL_ENDPOINT etc.
 python manage.py runserver
 ```
 
+`.env.example` ships with `DJANGO_DEBUG=false` on purpose (see point 8):
+set it to `true` in your own `.env` for local development, or
+`manage.py` refuses to start at all outside of debug mode unless
+`DJANGO_SECRET_KEY`/`DJANGO_ALLOWED_HOSTS` are both set to real values.
+
 All the commands below were run for this analysis (throwaway venv,
 `backend/.env` copied from `.env.example`):
 - `python manage.py check` → `System check identified no issues`.
@@ -156,9 +161,9 @@ via `python-dotenv` in `config/settings.py`).
 
 | Variable | Role |
 |---|---|
-| `DJANGO_SECRET_KEY` | Django secret key. Defaults to `"insecure-dev-key-change-me"` if absent — **must be set in prod**, otherwise a silent insecure fallback. |
+| `DJANGO_SECRET_KEY` | Django secret key. Outside of debug mode (see point 8), an unset or placeholder value (`insecure-dev-key-change-me`/`change-me-in-production`) makes the app refuse to start — no silent insecure fallback. |
 | `DJANGO_DEBUG` | `true`/`false`. |
-| `DJANGO_ALLOWED_HOSTS` | Comma-separated list, defaults to `*`. |
+| `DJANGO_ALLOWED_HOSTS` | Comma-separated list. Outside of debug mode, an unset value makes the app refuse to start — no silent `*` fallback (see point 8). |
 | `SPARQL_ENDPOINT` | Virtuoso endpoint queried by `core/sparql_client.py`. Defaults to `https://sparql.southgreen.fr/sparql/`. |
 | `FACETED_SEARCH_URL` | Faceted search URL, exposed as-is by `/api/` (`core/views.py`). |
 | `RF_LINK` | Relation Finder URL, same idea. |
@@ -291,10 +296,43 @@ via `python-dotenv` in `config/settings.py`).
    side flagging it — a single PR touching both would only catch it by
    manual review, not CI. The old `agrold-new-frontend` repo still
    exists on GitHub, not archived; no decision made on its fate.
-8. **`DJANGO_SECRET_KEY` with an insecure fallback.** If the
-   environment variable is absent in prod, `config/settings.py`
-   silently falls back to `"insecure-dev-key-change-me"` instead of
-   failing to start. `DJANGO_ALLOWED_HOSTS` also defaults to `*`.
+8. **✅ Fixed (2027-01-01) — `DJANGO_SECRET_KEY`/`DJANGO_ALLOWED_HOSTS`
+   insecure fallbacks.** `config/settings.py` used to silently fall back
+   to `"insecure-dev-key-change-me"` (or `.env.example`'s own
+   `"change-me-in-production"` placeholder) and `ALLOWED_HOSTS = ["*"]`
+   if either var was absent, in prod as much as in dev. Now, outside of
+   debug mode (`DJANGO_DEBUG` not `true`), the app refuses to start
+   (`ImproperlyConfigured`, with an actionable message) if
+   `DJANGO_SECRET_KEY` is unset or is one of those two known placeholder
+   values, or if `DJANGO_ALLOWED_HOSTS` is unset. In debug mode, both
+   fallbacks are kept as before, for local-dev convenience. Explicitly
+   setting `DJANGO_ALLOWED_HOSTS=*` is still allowed outside debug mode —
+   that's a deliberate operator choice, not a silent default.
+   `.env.example` keeps `DJANGO_DEBUG=false` (so a raw copy still fails
+   loudly, on purpose) and its own comment now explains both knobs.
+   `backend/Dockerfile`'s `collectstatic` step, which runs with no
+   `DJANGO_*` vars set at build time and started failing under this
+   check, now passes build-only throwaway values inline on that one
+   `RUN` line (not via `ENV`/`ARG`, which would bake a key into the
+   image). Covered by 5 new tests in `core/tests.py`
+   (`SettingsSecretKeyAndAllowedHostsTests`), each spawning its own
+   subprocess (`django.conf.settings` is a lazy singleton, so
+   re-importing it in-process wouldn't re-run `settings.py`) with every
+   one of the three vars passed explicitly — `load_dotenv()` only fills
+   in a var *absent* from the subprocess's env, so omitting one instead
+   would let whatever the developer's own real `backend/.env` holds
+   silently answer for it. Verified live with `manage.py check`/
+   `collectstatic --dry-run` across all 4 combinations (debug/not,
+   real/placeholder-or-missing secret and hosts) before the tests were
+   written. **Known side effect, not a bug**: any existing local
+   `backend/.env` copied from an older `.env.example` (`DJANGO_DEBUG`
+   absent or `false`, placeholder secret key) now makes `manage.py
+   check`/`runserver` refuse to start — set `DJANGO_DEBUG=true` in that
+   file, or give it a real `DJANGO_SECRET_KEY`/`DJANGO_ALLOWED_HOSTS`, to
+   keep using it locally. The same applies to any production deployment
+   whose env has a missing/placeholder secret key or no
+   `DJANGO_ALLOWED_HOSTS` today: it will refuse to boot on its next
+   deploy until that's fixed — worth checking before deploying this.
 9. **Error details returned to the client.** `core/exceptions.py`
    returns `str(exc)` as-is in `{"error": "SPARQL query failed",
    "detail": ...}` — seen above to expose the full generated SPARQL

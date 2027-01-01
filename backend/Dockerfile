@@ -14,7 +14,15 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-RUN python manage.py collectstatic --noinput
+# Build-only values: collectstatic imports config/settings.py, which (since
+# DJANGO_DEBUG is unset, i.e. false, at build time) now refuses to start
+# without a real DJANGO_SECRET_KEY/DJANGO_ALLOWED_HOSTS (see settings.py).
+# Neither value is used at runtime -- the real ones come from the
+# container's actual environment -- so they're passed inline on this one
+# RUN line rather than as an ENV/ARG, which would bake a key into the
+# image and defeat that check for every later `docker run`.
+RUN DJANGO_SECRET_KEY=build-only-unused-at-runtime DJANGO_ALLOWED_HOSTS=localhost \
+    python manage.py collectstatic --noinput
 
 EXPOSE 8000
 
