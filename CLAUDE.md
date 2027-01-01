@@ -386,7 +386,14 @@ via `python-dotenv` in `config/settings.py`).
     - **gunicorn** 21.2.0 (bound: `<22.0`) — `PYSEC-2026-1433`/`1434`,
       fixed in `22.0.0`.
     - `drf-spectacular`, `SPARQLWrapper`, `requests`, `python-dotenv`:
-      nothing flagged by `pip-audit` either time.
+      nothing flagged by `pip-audit` either time against `requirements.txt`
+      itself. A `pip-audit` with no `-r` flag, against the full installed
+      environment rather than just `requirements.txt`, separately flagged
+      `setuptools` 80.9.0 (`PYSEC-2026-3447`, fixed in 83.0.0) — a build
+      tool pulled in by creating the venv itself, not a runtime dependency
+      of this app and not pinned in `requirements.txt`, so out of scope
+      for this fix, but worth naming rather than silently filtering out
+      of the result.
     **Target version decided before any change**: Django 5.2 LTS, not
     6.x — production's `backend/Dockerfile` base image is
     `python:3.11-slim`, and `pip index versions django --python-version
@@ -399,24 +406,54 @@ via `python-dotenv` in `config/settings.py`).
     **Verified before merging, not assumed**: `config/settings.py` has
     no ORM, no `django.contrib.auth`, and none of the settings removed
     across 5.x (`USE_L10N`, `STATICFILES_STORAGE`,
-    `DEFAULT_FILE_STORAGE`) — confirmed via `grep`, none present. A
-    baseline was captured on the old versions (`/api/`, the OpenAPI
-    schema, a `by-keyword` 200, an empty-keyword 400, a malformed-query
-    502, and a CORS preflight carrying `ngrok-skip-browser-warning` —
-    see point 13's CORS fix) and diffed byte-for-byte against the same
-    calls on the new versions, on **both** this environment's actual
-    dev interpreter (Python 3.15) and a throwaway Python 3.11 venv
-    matching production — every response was identical on both.
-    `manage.py check`, the full test suite, and `collectstatic` (the
-    exact build-only env vars `Dockerfile` uses) all pass on Python
-    3.11 too. The real `gunicorn config.wsgi:application --bind ...
-    --workers 3` command from `Dockerfile`'s own `CMD` was started
-    directly (not `runserver`) to rule out gunicorn 22's stricter
-    header parsing rejecting anything the proxy-facing app actually
-    sends — the `ngrok-skip-browser-warning` CORS preflight above was
-    re-checked against it specifically and came back identical. A fresh
+    `DEFAULT_FILE_STORAGE`) — confirmed via `grep`, none present.
+    **Correcting an initial, weaker verification pass**: the first round
+    ran the real `gunicorn` command only against the already-upgraded
+    Django, and compared it to a baseline taken from `manage.py
+    runserver`, not from gunicorn 21.2.0 itself — so it never actually
+    isolated what the gunicorn-only commit changed. CORS and the other
+    checks were also compared by eye rather than diffed, and one
+    response (the SPARQL-proxy 502) was truncated before its status line
+    even appeared. Redone properly: three live `gunicorn
+    config.wsgi:application --bind ... --workers 3` runs (`Dockerfile`'s
+    own `CMD`), one per commit (original versions, gunicorn-only,
+    gunicorn+Django+DRF+drf-spectacular), each on a throwaway Python
+    3.11 venv matching production, with `DJANGO_DEBUG=false` and real
+    `DJANGO_SECRET_KEY`/`DJANGO_ALLOWED_HOSTS` (production-like, not the
+    dev-mode settings the first pass used) — status, full body and every
+    header except `Date` diffed pairwise across all three, for a wider
+    probe set: `/api/`, the OpenAPI schema, `by-keyword` on all 4
+    SPARQL-backed entities, the Terms-associated endpoint, an
+    empty-keyword 400, a malformed-query 502, a CORS preflight carrying
+    `ngrok-skip-browser-warning`, a plain `GET /api/` with
+    `ngrok-skip-browser-warning`/`X-Forwarded-For`/`X-Forwarded-Proto`
+    headers actually set (not just in a preflight's
+    *Access-Control-Request-Headers*), and `POST /api/llm/` with `{}`
+    (the one POST in the set — every earlier probe was a GET or
+    OPTIONS). Every probe matched byte-for-byte across all three
+    versions except one: a 400 from the empty `POST /api/llm/` carries
+    an `Allow` header whose method order differs (`OPTIONS, POST` vs.
+    `POST, OPTIONS`) — DRF's own internal ordering, not something any
+    client parses, not a behavior change. `manage.py check`, the full
+    test suite, and `collectstatic` (the exact build-only env vars
+    `Dockerfile` uses) all pass on this Python 3.11 venv too. A fresh
     `pip-audit` against the exact installed set (`pip freeze`) on Python
-    3.11 reports no known vulnerabilities.
+    3.11, post-upgrade, reports no known vulnerabilities (`setuptools`
+    aside, see above).
+    **Not verified, flagged rather than assumed clean**: gunicorn 22's
+    CVE-2024-1135 fix also made it silently drop any header whose name
+    contains an underscore (confirmed via gunicorn's own changelog,
+    `docs/source/news.rst`) — a behavior change for whatever sits in
+    front of gunicorn in production (nginx, an ingress), which this repo
+    doesn't configure and wasn't available to test here. This app's own
+    code uses no underscored header names (confirmed via `grep`), so
+    nothing *it* sends is at risk — but a reverse proxy forwarding one
+    upstream would now have it dropped instead of delivered. Worth a
+    quick check of the actual production proxy config before/after
+    deploying this. The Docker image itself (`docker build`) also
+    wasn't tested — the local Docker daemon wasn't running — the
+    throwaway Python 3.11 venv is the closest substitute available
+    here, matching the image's own Python version exactly.
     **Final pins**: `Django>=5.2.19,<6.0`,
     `djangorestframework>=3.18.2,<3.19`, `drf-spectacular>=0.30,<0.31`
     (bumped even though it had no advisory of its own — 0.27 predates
