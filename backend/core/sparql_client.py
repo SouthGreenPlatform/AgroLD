@@ -248,6 +248,13 @@ def keyword_search(
     selector) -- see _taxon_graph_filter.
     """
     tokens = [escape_literal(t.upper()) for t in keyword.split()]
+    if not tokens:
+        # An empty/whitespace-only keyword turns into `?o1 bif:contains '("")'`,
+        # which Virtuoso rejects outright (XM028: "phrase consists of noise
+        # words exclusively") -- a 502 with no useful detail for the client,
+        # not a search result. Reject it the same way sparql_safety.py
+        # rejects any other unsafe/unusable client-supplied value.
+        raise SparqlInputError("keyword must not be empty")
     keywords_query = "'(\"" + '" AND "'.join(tokens) + "\")'"
     keywords_list = "('" + "', '".join(tokens) + "')"
 

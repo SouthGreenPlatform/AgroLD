@@ -15,6 +15,7 @@ from core.sparql_client import (
     execute_select,
     execute_select_raw,
     is_read_only_query,
+    keyword_search,
 )
 from core.sparql_safety import (
     SparqlInputError,
@@ -252,3 +253,24 @@ class SparqlQueryErrorExposureTests(SimpleTestCase):
         with self.assertRaises(SparqlQueryError) as ctx:
             execute_select_raw("SELECT * WHERE {?s ?p ?o}")
         self.assertTrue(ctx.exception.expose_detail)
+
+
+class KeywordSearchEmptyKeywordTests(SimpleTestCase):
+    """An empty/whitespace-only keyword used to reach Virtuoso as
+    `?o1 bif:contains '("")'`, which it rejects with a 502 and no useful
+    detail (point 29) -- now rejected as a 400 before building the query."""
+
+    def test_rejects_empty_keyword(self):
+        with self.assertRaises(SparqlInputError):
+            keyword_search("", [], page=0, page_size=10)
+
+    def test_rejects_whitespace_only_keyword(self):
+        with self.assertRaises(SparqlInputError):
+            keyword_search("   ", [], page=0, page_size=10)
+
+    def test_handler_turns_it_into_a_400(self):
+        try:
+            keyword_search("", [], page=0, page_size=10)
+        except SparqlInputError as exc:
+            response = agrold_exception_handler(exc, {})
+        self.assertEqual(response.status_code, 400)
