@@ -529,11 +529,11 @@ via `python-dotenv` in `config/settings.py`).
     row, and spot-checked `/` and `/chat` for layout regressions
     (`ChatPage` sizes and scrolls itself independently, so it's
     unaffected by this change).
-15. **Tracked (2026-12-18, step 1 started 2026-12-31 — see point 19) —
-    Advanced Search is legacy JSP/jQuery code wearing a Vue wrapper, not
-    a native Vue component.**
-    `AdvancedSearch.vue` dynamically loads a chain of legacy global-scope
-    scripts (`lib.js` —
+15. **✅ Fixed (2026-12-18, step 1 started 2026-12-31, last step completed
+    2027-01-01) — Advanced Search is legacy JSP/jQuery code wearing a Vue
+    wrapper, not a native Vue component.**
+    `AdvancedSearch.vue` used to dynamically load a chain of legacy
+    global-scope scripts (`lib.js` —
     `knetmaps-lib(-nojquery).min.js` and `knetmaps.js` were dropped on
     2026-12-28, see point 13: the graph tab now renders through
     cytoscape.js/ESM instead, not through this legacy-script bridge;
@@ -544,36 +544,34 @@ via `python-dotenv` in `config/settings.py`).
     component too; `search.js` was dropped 2027-01-01, see point 27: its
     keyword-search results table, and with it the last legacy
     implementation of the "(in Sparql)" handoff, is now a native Vue
-    component too) via `addPlugin()` and bridges state through a
+    component too) via `addPlugin()` and bridged state through a
     `window.ModalContext` global (see point 12; `window.SearchContext`,
     the form's own equivalent global, was retired in point 28) rather
     than Vue's own reactivity. As of point 28, every modal tab's
     *content* (Proteins, Orthology, Regulators, Publications, Terms
     associated, View as graph, Expression, See also), the keyword
     search's own results table, and the keyword search form itself
-    (the `<input>`/dropdown/button UI) are all native Vue — but the
-    bridge layer around them is still legacy: each entity
-    script's own scaffolding (`getDescription`, `addEvents`, the `html`
-    template that builds the modal's tab strip), the Bootstrap modal
-    itself, and the `window.ModalContext`/`invoke()` wiring that opens a
-    tab and mounts its island in the first place. Points 13 and 14
-    above, plus the `addPlugin()` ordering regression and the
-    Bootstrap/knetmaps jQuery conflict, are all bugs in this bridge
-    layer specifically — every time this page is touched there's a
-    real chance of reopening one of these same classes of problem
-    (legacy script load order/races, two jQuery/Bootstrap instances
-    fighting over the global `$`, CSS assumptions the legacy scripts
-    don't know about) rather than introducing a clean, independent one.
-    Decision (discussed with the user): keep patching the current
-    implementation for near-term bug fixes and feature requests: a
-    rewrite is not a detour to take opportunistically inside one of
-    those fixes. A native Vue rewrite (real component state instead of
-    `window.*` globals, Vue-managed DOM instead of direct jQuery calls,
-    standard CSS instead of Bootstrap v4 data-API wiring) is the
-    planned way to retire this whole bridge layer, but as its own
-    separate, planned effort — scope is now just the entity-script/modal
-    scaffolding described above (point 28's own text has more detail on
-    what this no longer includes).
+    (the `<input>`/dropdown/button UI) were already all native Vue — but
+    the bridge layer around them was still legacy: each entity script's
+    own scaffolding (`getDescription`, `addEvents`, the `html` template
+    that built the modal's tab strip), the Bootstrap modal itself, and
+    the `window.ModalContext`/`invoke()` wiring that opened a tab and
+    mounted its island in the first place. Points 13 and 14 above, plus
+    the `addPlugin()` ordering regression and the Bootstrap/knetmaps
+    jQuery conflict, were all bugs in this bridge layer specifically —
+    every time this page was touched there was a real chance of
+    reopening one of these same classes of problem (legacy script load
+    order/races, two jQuery/Bootstrap instances fighting over the global
+    `$`, CSS assumptions the legacy scripts didn't know about) rather
+    than introducing a clean, independent one. This last piece has now
+    been replaced: the 5 legacy entity scripts, both mount bridges,
+    `lib.js`, and every `window.ModalContext`/`invoke`/`mount*` global
+    are gone, and the modal is a genuine Vue component (`AdvancedSearchModal.vue`,
+    now `lang="ts"`) driven by a new Pinia store (`useEntityModalStore`,
+    `src/stores/entityModal.ts`) and a typed per-entity-type config
+    (`src/assets/scripts/entityModalConfig.ts`, every describe SPARQL
+    query and endpoint path copied verbatim from the script it replaces).
+    Advanced Search has no legacy jQuery/global-script code left at all.
 16. **✅ Added (2026-12-28) — SparqlEditor "Graph" tab, reusing point
     13's cytoscape.js integration.** `conceptGraph.ts` now exports a
     shared `mountGraph()` helper used by both `renderConceptGraph`

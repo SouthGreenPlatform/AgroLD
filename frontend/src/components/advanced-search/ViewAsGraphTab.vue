@@ -21,9 +21,9 @@ interface RelationOption {
   count: number;
 }
 
-// Island mounted by viewAsGraphBridge.ts into each entity script's fixed
-// #graphViewResult placeholder -- only one such component is ever mounted
-// at a time (single modal, single entity), so a static host id is safe.
+// Rendered by AdvancedSearchModal.vue inside its own fixed #graphViewResult
+// container -- only one such component is ever mounted at a time (single
+// modal, single entity), so a static host id is safe.
 const HOST_SELECTOR = '#viewAsGraphHost';
 
 const excludeRelations = ref<string[]>([...props.initialExcludeRelations]);

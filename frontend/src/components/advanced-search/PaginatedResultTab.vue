@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue';
+import { useEntityModalStore } from '@/stores/entityModal';
 
 interface SelectFilterConfig {
   kind: 'select';
@@ -56,6 +57,19 @@ function openInSparqlEditor(uri: string): void {
 function rowUri(row: Record<string, unknown>): string {
   const value = row['URI'] ?? row['IRI'];
   return typeof value === 'string' ? value : '';
+}
+
+const entityModal = useEntityModalStore();
+
+// (display) opens the entity's own default tab; (Visualize) jumps
+// straight to "View as graph" instead -- a deliberate behavior change
+// from the legacy version, where both links were identical (user's own
+// choice: a previous review round had recommended keeping them
+// identical to limit this already-large PR's scope, but the risk of
+// jumping into a sparse/empty graph for some entities was judged worth
+// it for the clearer, more useful link).
+function openEntity(uri: string, tabId?: string): void {
+  entityModal.open(props.entityType, uri, tabId);
 }
 
 async function load(targetPage: number): Promise<void> {
@@ -196,18 +210,14 @@ onBeforeUnmount(() => {
             <template v-else>{{ cellText(row[col]) }}</template>
             <template v-if="colIdx === 1 && rowUri(row)">
               <a
-                :id="encodeURIComponent(rowUri(row))"
-                :name="entityType"
-                class="mdpre"
-                :href="`#advancedSearch.jsp?type=${entityType}&uri=${encodeURIComponent(rowUri(row))}`"
+                href="#"
                 style="text-decoration: none; color:#00B5AD; font-weight:bold"
+                @click.prevent="openEntity(rowUri(row))"
               > (display) </a>
               <a
-                :id="encodeURIComponent(rowUri(row))"
-                :name="entityType"
-                class="mdpre"
-                :href="`#advancedSearch.jsp?type=${entityType}&uri=${encodeURIComponent(rowUri(row))}`"
+                href="#"
                 style="text-decoration: none; color:#00B5AD; font-weight:bold"
+                @click.prevent="openEntity(rowUri(row), 'graph')"
               > (Visualize) </a>
             </template>
           </td>
