@@ -3,6 +3,7 @@ import { ref, onMounted, onBeforeUnmount } from 'vue';
 import { addPlugin } from '@/assets/scripts/utils';
 import AdvancedSearchForm from '@/components/advanced-search/AdvancedSearchForm.vue';
 import AdvancedSearchModal from '@/components/advanced-search/AdvancedSearchModal.vue';
+import KeywordSearchResults from '@/components/advanced-search/KeywordSearchResults.vue';
 import { WEB_APP_URL, FACETED_URL, SPAR_QL_ENDPOINT_URL } from '../assets/scripts/config';
 import ArianThread from '@/components/shared/ArianThread.vue';
 import { useSpeciesStore } from '@/stores/species';
@@ -13,7 +14,6 @@ import { mountPaginatedResultTab, mountPublicationsTab, mountTermsAssociatedTab,
 declare global {
   interface Window {
     __chatMO?: MutationObserver;
-    getSpeciesTaxonScope?: () => string[];
     mountViewAsGraphTab?: typeof mountViewAsGraphTab;
     mountPaginatedResultTab?: typeof mountPaginatedResultTab;
     mountPublicationsTab?: typeof mountPublicationsTab;
@@ -23,13 +23,22 @@ declare global {
   }
 }
 
-// search.js (a legacy global script, not a Vue component -- see
-// CLAUDE.md point 15) reads the species/group selector's scope through
-// this getter instead of importing the store itself, the same bridge
-// pattern AdvancedSearchModal.vue already uses for window.ModalContext.
+// KeywordSearchResults.vue reads this store directly now that the keyword
+// search results table is a native Vue component (CLAUDE.md point 26) --
+// search.js, the legacy global script this store had to be bridged to via
+// window.getSpeciesTaxonScope, is gone.
 const speciesStore = useSpeciesStore();
 speciesStore.load();
-window.getSpeciesTaxonScope = () => speciesStore.selectedTaxonIds;
+
+const searchType = ref('');
+const searchKeyword = ref('');
+const searchSeq = ref(0);
+
+function onSearch(type: string, keyword: string): void {
+  searchType.value = type;
+  searchKeyword.value = keyword;
+  searchSeq.value++;
+}
 
 // knetmaps_adaptator.js (a legacy global script) calls this instead of
 // KNETMAPS.KnetMaps().draw() to render the "View as graph" tab -- see the
@@ -86,9 +95,9 @@ const variables = `
   const FACETED_URL = "${FACETED_URL}";
   const SPARQL_ENDPOINT = "${SPAR_QL_ENDPOINT_URL}";
   `;
-// Add plugins. These depend on each other (lib.js/search.js expect jQuery
-// and YASR to already be defined, the advanced-search/*.js files expect
-// lib.js/search.js, etc.), so load them in order and await each one
+// Add plugins. These depend on each other (lib.js expects jQuery and YASR
+// to already be defined, the advanced-search/*.js files expect lib.js,
+// etc.), so load them in order and await each one
 // instead of firing them all at once -- a fixed setTimeout() to configure
 // YASR after "roughly enough time" would silently do nothing (or throw)
 // if a script hadn't finished loading yet by then.
@@ -117,7 +126,6 @@ const variables = `
   // callViewAsGraph() now calls mountViewAsGraphTab() (useConceptGraph.ts,
   // a TS port of that same class, with no jQuery/window.* dependency).
   await addPlugin("/scripts/lib.js", variables);
-  await addPlugin("/scripts/search.js");
   await addPlugin("/scripts/advanced-search/gene.js");
   await addPlugin("/scripts/advanced-search/ontology.js");
   await addPlugin("/scripts/advanced-search/pathway.js");
@@ -139,7 +147,7 @@ const variables = `
   <div class="foowrap">
     <section>
       <div id="advanced-form" class="border-right">
-        <AdvancedSearchForm />
+        <AdvancedSearchForm @search="onSearch" />
         <AdvancedSearchModal />
         <!-- <jsp:include page="WEB-INF/jspf/advancedForm.jsp"></jsp:include>
                     <jsp:include page="WEB-INF/jspf/advancedModal.jsp"></jsp:include> -->
@@ -148,7 +156,9 @@ const variables = `
         <div class="container">
         </div>
         <div class="container">
-          <div id="as-result"></div>
+          <div id="as-result">
+            <KeywordSearchResults v-if="searchType" :key="searchSeq" :type="searchType" :keyword="searchKeyword" />
+          </div>
         </div>
       </div>
     </section>

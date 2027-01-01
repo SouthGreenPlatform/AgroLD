@@ -4,7 +4,6 @@
 
 var DEFAULT_PAGE_SIZE = 30; // limit number of results per page
 var sparqlEndpoint = SPAR_QL_ENDPOINT_URL;
-var holdMessage = '<center id="holdMessage"><img src="images/wait_animated.gif" alt="Please Wait!"/></center>';
 
 // Escapes HTML special characters so untrusted SPARQL/API values (titles,
 // entity names, descriptions, ...) can be interpolated into an HTML string
@@ -72,52 +71,13 @@ function fetchApiJSON(path) {
     });
 }
 
-// Render a flat JSON array (as returned by the Django API) as an HTML table
-// compatible with processHtmlResult()'s expectations (a "URI" header column
-// bearing an <a class="uri"> link). Replaces the old YASR-based
-// displayResult(), which expected raw SPARQL-JSON results.
-function buildResultTable(rows, targetId) {
-    var container = $("#" + targetId);
-    container.empty();
-    if (!rows || rows.length === 0) {
-        container.html("<p>No results found.</p>");
-        return;
-    }
-    var keys = Object.keys(rows[0]);
-    var table = $('<table class="resultsTable table table-striped"></table>');
-    var thead = $("<thead><tr></tr></thead>");
-    keys.forEach(function (key) {
-        thead.find("tr").append("<th>" + escapeHtml(key) + "</th>");
-    });
-    table.append(thead);
-    var tbody = $("<tbody></tbody>");
-    rows.forEach(function (row) {
-        var tr = $("<tr></tr>");
-        keys.forEach(function (key) {
-            var value = row[key];
-            if ((key === "URI" || key === "IRI") && value) {
-                tr.append('<td><a class="uri" href="' + escapeHtml(value) + '" target="_blank" rel="noopener">' + escapeHtml(value) + "</a></td>");
-            } else if (key === "keyword_reference" && value) {
-                // Virtuoso's bif:search_excerpt (backend/core/sparql_client.py:
-                // keyword_search) wraps each matched keyword in literal
-                // <b>...</b> tags. The surrounding excerpt text is still raw
-                // literal data from the knowledge graph (untrusted), so it's
-                // escaped like every other value below -- then, and only
-                // then, these two known, fixed tag strings are turned back
-                // into real markup. Any other "<" in the original text was
-                // already turned into "&lt;" by escapeHtml() and won't match
-                // either replace, so this can't be used to smuggle in
-                // arbitrary HTML.
-                tr.append("<td>" + escapeHtml(value).replace(/&lt;b&gt;/gi, "<b>").replace(/&lt;\/b&gt;/gi, "</b>") + "</td>");
-            } else {
-                tr.append("<td>" + escapeHtml(value !== null && value !== undefined ? value : "") + "</td>");
-            }
-        });
-        tbody.append(tr);
-    });
-    table.append(tbody);
-    container.append(table);
-}
+// buildResultTable()/processHtmlResult()/addNavButtonsADVS() (the keyword
+// search results table's jQuery renderer) and displayHoldMessage()/
+// removeHoldMessage()/displayResult() (the older, already-dead YASR-based
+// renderer these wrapped) are gone: search.js, their only caller, is now
+// KeywordSearchResults.vue + PaginatedResultTab.vue (CLAUDE.md point 15/26)
+// -- the last legacy user of the "(in Sparql)" handoff this file used to
+// implement. escapeHtml() stays: dispalyHeader() below still uses it.
 
 // viewAsGraph()/renderGraphRelationFilter() (KnetmapsAdaptator-based) were
 // removed here: every entity script's callViewAsGraph() now calls
@@ -309,28 +269,6 @@ function descriptionAsGraph(entityIRI, data, divId) {
     });
 }
 
-function displayHoldMessage(target) {
-    $(target).html(holdMessage);
-}
-function removeHoldMessage(targetId) {
-    $("#" + targetId).html("");
-}
-function displayResult(targetId, sparqljsonResult) {
-    removeHoldMessage(targetId);
-    yasr = YASR(document.getElementById(targetId), {
-        //this way, the URLs in the results are prettified using the defined prefixes in the query
-        //getUsedPrefixes: yasqe.getPrefixesFromQuery,
-        useGoogleCharts: false,
-        drawOutputSelector: false,
-        //drawDownloadIcon: false,
-        persistency: {
-            prefix: false
-        }
-    });
-
-    yasr.setResponse(sparqljsonResult);
-}
-
 function dispalyHeader(eltType, json) {
     elt = typeof json["results"]["bindings"][0] !== 'undefined' ? json["results"]["bindings"][0] : "";
     if (elt === "") {
@@ -363,85 +301,6 @@ function dispalyHeader(eltType, json) {
     return true;
 }
 
-function processHtmlResult(entitiesType) {
-    var tables = $("table.resultsTable");
-    var table = "";
-    var currentTable = "";
-    for (i = 0; i < tables.length; i++) {
-        if (!$(tables[i]).hasClass("complete"))
-            currentTable = $(tables[i]);
-    }
-    if (entitiesType !== "") {
-        var ths = $(currentTable).find("th");
-        var uriIdx = 0;
-        for (i = 0; i < ths.length; i++) {
-            // buildResultTable() labels the link column "URI" or "IRI"
-            // depending on the API response (e.g. pathways return "IRI",
-            // see backend/pathways/dao.py); recognize both.
-            if ($(ths[i]).text() === "URI" || $(ths[i]).text() === "IRI") {
-                uriIdx = i;
-                break;
-            }
-        }
-        table = $(currentTable).children("tbody")[0];
-        var trs = $(table).children("tr");
-        for (i = 0; i < trs.length; i++) {
-            var tds = $(trs[i]).children("td");
-            var a = $(tds[uriIdx]).find("a.uri");
-            // sparqleditor.jsp / agrold_explorer.jsp don't exist in this
-            // app (nginx serves the SPA for any unknown path and the
-            // router's catch-all sends it to Home), so neither link ever
-            // reached its target. "(in Sparql)" now hands the query to
-            // /sparql-editor through the same localStorage handoff the
-            // chat page uses; "(Visualize)" now reuses the "(display)"
-            // mechanism below (same .mdpre click handler, which opens the
-            // modal including its own "View as graph" tab), now that the
-            // modal's ModalContext/SearchContext state bridge actually
-            // works.
-            (function (uri) {
-                var sparqlLinkBtn = $('<a href="#" style="text-decoration: none; color:#00B5AD; font-weight:bold"> (in Sparql) </a>');
-                sparqlLinkBtn.on("click", function (e) {
-                    e.preventDefault();
-                    var sparqlQuery = 'PREFIX uri:<' + uri + '>\nSELECT ?property ?hasValue ?isValueOf\nWHERE {\n  { uri: ?property ?hasValue }\n  UNION\n  { ?isValueOf ?property uri:}\n}';
-                    localStorage.setItem('sparql-query-from-chat', sparqlQuery);
-                    window.location.href = '/sparql-editor';
-                });
-                $(a).after(sparqlLinkBtn);
-            })($(a).text());
-            $(a).attr("target", "_blank");
-            $(tds[1]).append('<a id="' + encodeURIComponent($(a).text()) + '" name="' + entitiesType + '" class="mdpre" href="#advancedSearch.jsp?type=' + entitiesType + '&uri=' + encodeURIComponent($(a).text()) + '" style="text-decoration: none; color:#00B5AD; font-weight:bold"> (display) </a>');
-            $(tds[1]).append('<a id="' + encodeURIComponent($(a).text()) + '" name="' + entitiesType + '" class="mdpre" href="#advancedSearch.jsp?type=' + entitiesType + '&uri=' + encodeURIComponent($(a).text()) + '" style="text-decoration: none; color:#00B5AD; font-weight:bold"> (Visualize) </a>');
-            // Removed: a loop used to re-render any cell whose *escaped*
-            // text content contained the literal substring "<b>" by
-            // calling .html($(tds[j]).text()). jQuery's .text() decodes
-            // HTML entities back to raw characters, so this round-trip
-            // re-parsed arbitrary SPARQL/API values as HTML, undoing any
-            // upstream escaping and allowing stored XSS.
-        }
-    }
-    $(currentTable).addClass("complete");
-}
-//'PREFIX uri:<' + $(a).text() + '>\nSELECT ?property ?hasValue ?isValueOf\nWHERE {\n  { uri: ?property ?hasValue }\n  UNION\n  { ?isValueOf ?property uri:}\n}'
-
-/**
- * Gestion de la pagination au niveau de l'outil de recherche.
- * @param {type} nbResults
- * @param {type} currentPageo
- * @param {type} previousBtnId
- * @param {type} nextBtnId
- * @returns {undefined}
- */
-function addNavButtonsADVS(nbResults, currentPageo, previousBtnId, nextBtnId, targetId) {
-    var nav = "";
-    if (currentPageo > 0) {
-        nav = '<button class="btn btn-secondary o-secondary" id="' + previousBtnId + '"><i class="fa fa-angle-left"></i>&nbsp;&nbsp; Previous page</button>';
-    }
-    if (DEFAULT_PAGE_SIZE === nbResults) {
-        nav += ('<button class="btn btn-secondary o-secondary" id="' + nextBtnId + '" style="position: relative;right: 0px;">Next page &nbsp;&nbsp;<i class="fa fa-angle-right"></i></button>');
-    }
-    // ".yasr_header" was the old YASR widget's header; buildResultTable()'s
-    // flat-table renderer has no such element, so the previous/next
-    // buttons were silently dropped. Prepend them into the actual result
-    // container instead.
-    $("#" + targetId).prepend(nav);
-}
+// processHtmlResult()/addNavButtonsADVS() (the keyword search results
+// table's (in Sparql)/(display)/(Visualize)/pagination wiring) are gone:
+// see the note above buildResultTable's old spot.
