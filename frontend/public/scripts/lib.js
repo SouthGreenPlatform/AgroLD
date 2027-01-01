@@ -71,14 +71,7 @@ function fetchApiJSON(path) {
     });
 }
 
-// buildResultTable()/processHtmlResult()/addNavButtonsADVS() (the keyword
-// search results table's jQuery renderer, further down this file) and
-// displayHoldMessage()/removeHoldMessage()/displayResult() (the older,
-// already-dead YASR-based renderer these wrapped) are gone: search.js,
-// their only caller, is now KeywordSearchResults.vue + PaginatedResultTab.vue
-// (CLAUDE.md point 27) -- the last legacy user of the "(in Sparql)" handoff
-// this file used to implement. escapeHtml() stays: dispalyHeader() below
-// still uses it.
+// escapeHtml() stays in use below, by dispalyHeader().
 
 // viewAsGraph()/renderGraphRelationFilter() (KnetmapsAdaptator-based) were
 // removed here: every entity script's callViewAsGraph() now calls
@@ -301,6 +294,3 @@ function dispalyHeader(eltType, json) {
     }
     return true;
 }
-
-// (processHtmlResult()/addNavButtonsADVS() used to be here -- see the note
-// near the top of this file, above escapeHtml's own "stays" line.)

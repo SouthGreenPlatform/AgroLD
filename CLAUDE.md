@@ -542,8 +542,11 @@ via `python-dotenv` in `config/settings.py`).
     `window.ModalContext`/`window.SearchContext` globals (see point 12)
     rather than Vue's own reactivity. As of point 27, every modal tab's
     *content* (Proteins, Orthology, Regulators, Publications, Terms
-    associated, View as graph, Expression, See also) and the keyword
-    search's own results table render through a native Vue island — but
+    associated, View as graph, Expression, See also) renders through a
+    native Vue island, and the keyword search's own results table
+    renders through a plain child component in `AdvancedSearch.vue`'s
+    own template (not an island mounted through the modal tabs' shared
+    bridge — point 27 explains why that distinction mattered) — but
     the bridge layer around them is still legacy: the keyword search
     form itself (the `<input>`/dropdown/button UI), each entity
     script's own scaffolding (`getDescription`, `addEvents`, the `html`
@@ -1426,16 +1429,31 @@ via `python-dotenv` in `config/settings.py`).
     in the legacy table)**: the Next button only renders when
     `rows.length === pageSize`, so a short page followed by a non-empty
     later page hides Next and strands the user. Confirmed live, not
-    hypothetical: `genes/by-keyword/?keyword=gene&pageSize=30` returns
-    21 rows on page 0 and 27 on page 1 — page 1's rows are real but
-    unreachable through the UI. All 5 protein keywords tried during this
-    step's own testing (protein/kinase/factor/binding/transcription)
-    also returned under 30 rows each, so this wasn't exercised as a
-    false negative for Protein specifically, only confirmed for Gene.
-    Not fixed in this step (out of scope: pre-existing, shared by every
-    `PaginatedResultTab.vue` consumer, not introduced here) — worth a
-    follow-up (e.g. requesting one extra row to know if a next page
-    exists, the classic "fetch pageSize+1" pattern).
+    hypothetical, on two different entity types: `genes/by-keyword/
+    ?keyword=gene&pageSize=30` returns 21 rows on page 0 and 27 on page
+    1; `proteins/by-keyword/?keyword=kinase&pageSize=30` returns 22 rows
+    on page 0 and 23 on page 1 — both times a strictly-less-than-30 page
+    0 is followed by a non-empty, unreachable page 1.
+    Traced to `core/sparql_client.py:keyword_search`: `LIMIT`/`OFFSET`
+    (via `add_limit_offset`) are inserted right after the *inner*
+    subquery's `ORDER BY`, i.e. at the per-matched-triple level (one row
+    per `?s1`/`?o1` match), before the *outer* query's `SELECT DISTINCT
+    ?Id` with `GROUP_CONCAT(DISTINCT ?o1 ...)` collapses every match for
+    the same entity down to one row. An entity matched by more than one
+    triple (e.g. the keyword appearing in more than one of its indexed
+    text properties) consumes more than one of the inner query's
+    `LIMIT` slots for a single output row, so a page can come back with
+    fewer than `pageSize` distinct entities even though later pages
+    still hold real, unseen ones — "request one extra row to detect a
+    next page" would not reliably fix this, since the shortfall isn't
+    bounded by one. Not fixed in this step (out of scope: a backend
+    query-shape issue, shared by every `PaginatedResultTab.vue` consumer
+    of keyword search, not introduced here) — a sound frontend-only
+    mitigation would be to keep Next available until a page actually
+    comes back empty, rather than trying to detect the exact boundary;
+    the real fix on the backend side would move `LIMIT`/`OFFSET` onto
+    the final distinct/grouped row set instead of the inner match-level
+    one.
     Verified with real clicks, going through the app's own nav menu
     (Home → Search → Advanced Search) rather than a URL load, to
     exercise a real mount/remount rather than a fresh page load every
@@ -1452,18 +1470,39 @@ via `python-dotenv` in `config/settings.py`).
     this change — see point 20); closing it leaves the results table
     exactly as it was (the mounting-lifecycle fix above, confirmed live,
     not just by code reading). `(in Sparql)` clicked from the keyword
-    table itself (QTL `551`) and separately from a still-legacy modal
-    tab (Gene `AT4G08920` → Proteins → protein `Q43125`) both correctly
-    open `/sparql-editor` with the expected `PREFIX uri:<...>` query
+    table itself (QTL `551`) and separately from a modal tab (Gene
+    `AT4G08920` → Proteins, itself a native Vue tab since point 20 —
+    same shared `PaginatedResultTab.vue` (in Sparql) link, reused
+    unchanged by this step → protein `Q43125`) both correctly open
+    `/sparql-editor` with the expected `PREFIX uri:<...>` query
     pre-filled and "Query loaded from chat" shown (that status wording,
     inherited unchanged from the chat page's own handoff, applies here
     too — not new, not fixed in this step). The Enter key correctly
     triggers a search (used for every search above, not just confirmed
-    once). A non-Ontology search's request carries `taxonIds=...`
-    (confirmed via the network panel for a QTL search, the species
-    store's full default id list since no species was narrowed on
-    Home); an Ontology search's request carries no `taxonIds` at all
-    (confirmed the same way) — matching the legacy behavior exactly.
+    once; also re-verified after leaving the page via the app's own nav
+    and returning, see below). A non-Ontology search's request carries
+    `taxonIds=...` (confirmed via the network panel for a QTL search —
+    the species scope was "Cereals" in this browser session, from an
+    earlier step's test left in `localStorage`, not the "all species"
+    default; the ids sent matched that group's own list, not an empty
+    filter); an Ontology search's request carries no `taxonIds` at all
+    regardless of the scope (confirmed the same way) — both match the
+    legacy behavior exactly.
+    **Reset from a non-zero page, and a genuine leave-and-return,
+    re-verified after an advisor review found the first pass of this
+    checklist incomplete**: QTL "drought" → Next (confirmed page 1) →
+    typed "quality" without reloading → the request carried `page=0`
+    (confirmed via the network panel, not just the rendered rows) with
+    no Previous button shown. Separately, already on Advanced Search
+    with results displayed, clicked the AgroLD logo to reach Home, then
+    Search → Advanced Search again through the app's own nav menu (a
+    real unmount of the previous instance, not the first pass's
+    from-Home-only mount) — the form reset empty; searching Protein
+    "kinase" produced exactly one GET (confirmed via the network panel,
+    ruling out a leftover mounted instance also fetching), correctly
+    spaced bold keyword highlighting ("Mitogen activated protein
+    **kinase** **kinase** **kinase**..."), and `(display)` on a row
+    opened its modal normally.
     **Not verified through the UI**: Ontology keyword search — "nucleus"
     and "growth" both returned empty results in manual testing (no
     working Ontology keyword was found); only its empty-result rendering

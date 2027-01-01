@@ -98,14 +98,9 @@ const variables = `
 // Add plugins. These depend on each other (lib.js expects jQuery to
 // already be defined, the advanced-search/*.js files expect lib.js, etc.),
 // so load them in order and await each one instead of firing them all at
-// once. The YASR load and config right below is very likely fully dead
-// now (CLAUDE.md point 27): buildResultTable()/processHtmlResult()/
-// displayResult(), this page's only past callers of anything YASR-related,
-// are all gone, and grepping this file for an actual `new Yasr(...)`/
-// `YASR(...)` construction finds none -- only this defaults configuration,
-// which has no effect unless something instantiates the widget. Left as
-// is rather than removed in this change: not confirmed dead, only very
-// likely so.
+// once. The YASR load and config right below appears unused now (no
+// actual `new Yasr(...)`/`YASR(...)` construction remains anywhere in
+// this file) -- see CLAUDE.md point 27.
 (async () => {
   await addPlugin("/scripts/URI.js");
   await addPlugin("/sparql-editor-lib/yasr.bundled.min.js");
