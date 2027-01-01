@@ -11,12 +11,14 @@ comments flagging deviations and corrections.
 ## Tech stack
 
 **Backend** (`backend/`, the only application code present):
-- Python 3.11, Django 4.2 LTS + Django REST Framework 3.14 (see
-  `backend/requirements.txt` for all version bounds). Django 4.2 has
-  **been out of security support since April 2026** (release notes: at
-  least 3 years of patches after its 2023-04-03 release) — today is
-  2026-12-14, so this is no longer a future deadline. See *Technical
-  debt* for the CVE details.
+- Python 3.11, Django 5.2 LTS + Django REST Framework 3.18 (see
+  `backend/requirements.txt` for all version bounds). Upgraded from
+  Django 4.2/DRF 3.14 on 2027-01-01 — see *Technical debt* point 10 for
+  the security advisories this fixed. Kept on Django's 5.2 LTS track
+  (supported until ~2028-04) rather than jumping to 6.x: production's
+  `python:3.11-slim` base image caps Django at the 5.x line (6.0+
+  requires Python 3.12+), confirmed via `pip index versions django
+  --python-version 3.11`.
 - `drf-spectacular` for the OpenAPI schema (`/api/openapi.json`),
   `django-cors-headers`, `SPARQLWrapper` for SPARQL access, `requests`
   for external integrations, `gunicorn` in prod, `python-dotenv` to load
@@ -371,28 +373,60 @@ via `python-dotenv` in `config/settings.py`).
    `execute_select_raw` each set the flag correctly on the exception they
    raise, and 1 in `llm/tests.py` asserting the exact generic response
    body for a mocked provider failure.
-10. **Outdated dependencies — confirmed with `pip-audit -r
-    backend/requirements.txt`, 20 known vulnerabilities, resolved in a
-    throwaway venv on 2026-12-14:**
-    - **Django** 4.2.30 (project bound: `<5.0`) — 9 advisories
-      (including `PYSEC-2026-3717`, `PYSEC-2026-4035`), none of which
-      are fixed before 5.2.15+/6.0.6+: the `requirements.txt` `<5.0`
-      bound prevents getting a fix without changing it. Django 4.2 has
-      been out of security support since April 2026 (released
-      2023-04-03 + 3 years announced in the official release notes) —
-      today is 2026-12-14, so the window closed about 8 months ago,
-      not "something to watch."
-    - **djangorestframework** 3.14.0 (bound: `<3.15`) — 5 advisories
-      (including CVE-2026-114136/114137/114138), fixed only starting
-      from 3.15.2, some only in 3.17.2/3.18.2: the current bound can't
-      receive any of these fixes.
-    - **gunicorn** 21.2.0 (bound: `<22.0`) — 2 advisories
-      (`PYSEC-2026-1433`, `PYSEC-2026-1434`), fixed in 22.0.0, outside
-      the project's bound.
+10. **✅ Fixed (2027-01-01) — Outdated dependencies (Django, DRF,
+    gunicorn).** Originally confirmed with `pip-audit -r
+    backend/requirements.txt` on 2026-12-14 (20 known vulnerabilities at
+    the time; re-run just before this fix found 26, since more
+    advisories were disclosed in the meantime — same three packages,
+    none new). All three bounds in `requirements.txt` blocked any fix:
+    - **Django** 4.2.30 (bound: `<5.0`) — advisories up to
+      `CVE-2026-114582`/`CVE-2026-113593`, fixed starting `5.2.19`.
+    - **djangorestframework** 3.14.0 (bound: `<3.15`) — advisories up to
+      `CVE-2026-114136`/`114137`/`114138`, fixed starting `3.18.2`.
+    - **gunicorn** 21.2.0 (bound: `<22.0`) — `PYSEC-2026-1433`/`1434`,
+      fixed in `22.0.0`.
     - `drf-spectacular`, `SPARQLWrapper`, `requests`, `python-dotenv`:
-      nothing flagged by `pip-audit` at test time.
-    No update policy or `pip-audit`/Dependabot visible in the repo to
-    detect this automatically.
+      nothing flagged by `pip-audit` either time.
+    **Target version decided before any change**: Django 5.2 LTS, not
+    6.x — production's `backend/Dockerfile` base image is
+    `python:3.11-slim`, and `pip index versions django --python-version
+    3.11` confirms Django 6.0+ isn't offered for Python 3.11 at all
+    (5.2.20 is the newest that is). Jumping to 6.x would have required a
+    separate Python-version upgrade first; out of scope here, left as a
+    possible later PR of its own so a regression in one wouldn't be
+    confused with the other. `djangorestframework`/`drf-spectacular`/
+    `gunicorn` have no such Python-version ceiling.
+    **Verified before merging, not assumed**: `config/settings.py` has
+    no ORM, no `django.contrib.auth`, and none of the settings removed
+    across 5.x (`USE_L10N`, `STATICFILES_STORAGE`,
+    `DEFAULT_FILE_STORAGE`) — confirmed via `grep`, none present. A
+    baseline was captured on the old versions (`/api/`, the OpenAPI
+    schema, a `by-keyword` 200, an empty-keyword 400, a malformed-query
+    502, and a CORS preflight carrying `ngrok-skip-browser-warning` —
+    see point 13's CORS fix) and diffed byte-for-byte against the same
+    calls on the new versions, on **both** this environment's actual
+    dev interpreter (Python 3.15) and a throwaway Python 3.11 venv
+    matching production — every response was identical on both.
+    `manage.py check`, the full test suite, and `collectstatic` (the
+    exact build-only env vars `Dockerfile` uses) all pass on Python
+    3.11 too. The real `gunicorn config.wsgi:application --bind ...
+    --workers 3` command from `Dockerfile`'s own `CMD` was started
+    directly (not `runserver`) to rule out gunicorn 22's stricter
+    header parsing rejecting anything the proxy-facing app actually
+    sends — the `ngrok-skip-browser-warning` CORS preflight above was
+    re-checked against it specifically and came back identical. A fresh
+    `pip-audit` against the exact installed set (`pip freeze`) on Python
+    3.11 reports no known vulnerabilities.
+    **Final pins**: `Django>=5.2.19,<6.0`,
+    `djangorestframework>=3.18.2,<3.19`, `drf-spectacular>=0.30,<0.31`
+    (bumped even though it had no advisory of its own — 0.27 predates
+    DRF 3.18 and was tested together with it, not left behind),
+    `gunicorn>=22.0,<23.0` — each a minimum set to the exact patched
+    release, not a loose `>=`, since there's no lockfile to otherwise
+    pin the resolved version. `django-cors-headers` was left at its
+    existing `<5.0` bound (already resolving to 4.9.0, clean).
+    **Still no update policy or `pip-audit`/Dependabot** wired into CI
+    to catch the next round automatically — unchanged by this fix.
 11. **⚠️ Mitigated in code (2026-12-17), revocation in progress — GHCR
     secret committed in clear text.** `frontend/argocd/vue-deployment.yaml`
     contained a Kubernetes `Secret` (`.dockerconfigjson`) in base64,
