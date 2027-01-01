@@ -8,7 +8,7 @@ import ArianThread from '@/components/shared/ArianThread.vue';
 import { useSpeciesStore } from '@/stores/species';
 import { renderConceptGraph } from '@/assets/scripts/conceptGraph';
 import { mountViewAsGraphTab } from '@/assets/scripts/viewAsGraphBridge';
-import { mountPaginatedResultTab, mountPublicationsTab, mountTermsAssociatedTab, mountExpressionTab } from '@/assets/scripts/paginatedResultTabBridge';
+import { mountPaginatedResultTab, mountPublicationsTab, mountTermsAssociatedTab, mountExpressionTab, mountSeeAlsoTab } from '@/assets/scripts/paginatedResultTabBridge';
 
 declare global {
   interface Window {
@@ -19,6 +19,7 @@ declare global {
     mountPublicationsTab?: typeof mountPublicationsTab;
     mountTermsAssociatedTab?: typeof mountTermsAssociatedTab;
     mountExpressionTab?: typeof mountExpressionTab;
+    mountSeeAlsoTab?: typeof mountSeeAlsoTab;
   }
 }
 
@@ -69,6 +70,14 @@ window.mountTermsAssociatedTab = mountTermsAssociatedTab;
 // risk was always low (the value comes from the entity's own URI, not
 // raw user input).
 window.mountExpressionTab = mountExpressionTab;
+
+// Gene's "See also" tab (paginated list of external dbxref links -- real
+// pagination, unlike Publications/Terms associated, since some genes carry
+// several thousand distinct links): gene.js's searchMoreInformations calls
+// this instead of building the <ul> itself with jQuery's .append(), which
+// also removes that code's unescaped-string-concatenation-into-href
+// pattern (Vue's :href/text binding auto-escapes).
+window.mountSeeAlsoTab = mountSeeAlsoTab;
 
 
 const variables = `

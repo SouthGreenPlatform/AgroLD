@@ -3,16 +3,16 @@ import PaginatedResultTab, { type FilterConfig } from '@/components/advanced-sea
 import PublicationsTab from '@/components/advanced-search/PublicationsTab.vue';
 import TermsAssociatedTab from '@/components/advanced-search/TermsAssociatedTab.vue';
 import ExpressionTab from '@/components/advanced-search/ExpressionTab.vue';
+import SeeAlsoTab from '@/components/advanced-search/SeeAlsoTab.vue';
 
 // Bridges the legacy entity scripts (gene.js, protein.js, pathway.js,
 // ontology.js, qtl.js -- classic scripts, see CLAUDE.md point 15) to the
 // native PaginatedResultTab.vue/PublicationsTab.vue/TermsAssociatedTab.vue/
-// ExpressionTab.vue "islands", the same pattern as viewAsGraphBridge.ts.
-// Unlike the single "View as graph" tab, several of these islands can be
-// mounted into the same modal at once (one per migrated tab, e.g. a Gene
-// modal's "Proteins" tab stays mounted while "See also" -- still legacy --
-// is the visible one), so apps are tracked by host id rather than as a
-// single instance. Publications, Terms associated and Expression share
+// ExpressionTab.vue/SeeAlsoTab.vue "islands", the same pattern as
+// viewAsGraphBridge.ts. Unlike the single "View as graph" tab, several of
+// these islands can be mounted into the same modal at once (one per
+// migrated tab), so apps are tracked by host id rather than as a single
+// instance. Publications, Terms associated, Expression and See also share
 // this same map/unmount mechanism rather than getting their own bridge
 // files, since their row rendering is the only thing that differs --
 // mount/unmount bookkeeping is identical.
@@ -112,6 +112,27 @@ export function mountExpressionTab(hostId: string, geneName: string): void {
   if (!host) return;
   host.innerHTML = '';
   const app = createApp(ExpressionTab, { geneName });
+  app.mount(host);
+  mountedApps.set(hostId, app);
+}
+
+/**
+ * Mounts the Gene "See also" tab (a paginated list of external dbxref
+ * links, real pagination unlike Publications/Terms associated -- some
+ * genes carry several thousand distinct links) into the element with id
+ * `hostId`. Shares unmountPaginatedResultTab/unmountAllPaginatedResultTabs
+ * with the other mount functions (same `mountedApps` map).
+ */
+export function mountSeeAlsoTab(
+  hostId: string,
+  fetchPage: (page: number) => Promise<Record<string, unknown>[]>,
+  pageSize: number
+): void {
+  unmountPaginatedResultTab(hostId);
+  const host = document.getElementById(hostId);
+  if (!host) return;
+  host.innerHTML = '';
+  const app = createApp(SeeAlsoTab, { fetchPage, pageSize });
   app.mount(host);
   mountedApps.set(hostId, app);
 }
