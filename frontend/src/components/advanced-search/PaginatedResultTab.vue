@@ -42,10 +42,11 @@ let requestId = 0;
 let alive = true;
 
 function openInSparqlEditor(uri: string): void {
-  // Matches lib.js's processHtmlResult() (in Sparql) link exactly: same
-  // query shape, same localStorage key, same full navigation (no router --
-  // this island is a separate Vue app, and a router push would leave the
-  // Bootstrap modal backdrop behind).
+  // Matches the legacy lib.js (in Sparql) link this replaced (CLAUDE.md
+  // point 15/27 -- lib.js's own version, processHtmlResult(), is gone):
+  // same query shape, same localStorage key, same full navigation (no
+  // router -- this island is a separate Vue app, and a router push would
+  // leave the Bootstrap modal backdrop behind).
   const sparqlQuery =
     `PREFIX uri:<${uri}>\nSELECT ?property ?hasValue ?isValueOf\nWHERE {\n  { uri: ?property ?hasValue }\n  UNION\n  { ?isValueOf ?property uri:}\n}`;
   localStorage.setItem('sparql-query-from-chat', sparqlQuery);
@@ -91,6 +92,33 @@ async function load(targetPage: number): Promise<void> {
 
 function cellText(value: unknown): string {
   return value === null || value === undefined ? '' : String(value);
+}
+
+interface KeywordReferencePart {
+  text: string;
+  bold: boolean;
+}
+
+// The keyword search's `keyword_reference` column (backend/core/
+// sparql_client.py:keyword_search, via Virtuoso's bif:search_excerpt)
+// wraps each matched term in literal `<b>...</b>` markers. Split on those
+// markers and render real <b> elements for the bold parts -- every part
+// still goes through Vue's text interpolation (auto-escaped), so this never
+// touches v-html and can't reintroduce the stored-XSS lib.js's buildResultTable
+// once had to fix (see CLAUDE.md point 12).
+function keywordReferenceParts(value: unknown): KeywordReferencePart[] {
+  const raw = cellText(value);
+  const parts: KeywordReferencePart[] = [];
+  const re = /<b>(.*?)<\/b>/gi;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(raw)) !== null) {
+    if (match.index > lastIndex) parts.push({ text: raw.slice(lastIndex, match.index), bold: false });
+    parts.push({ text: match[1], bold: true });
+    lastIndex = re.lastIndex;
+  }
+  if (lastIndex < raw.length) parts.push({ text: raw.slice(lastIndex), bold: false });
+  return parts;
 }
 
 function onFilterInput(value: string): void {
@@ -158,6 +186,12 @@ onBeforeUnmount(() => {
             <template v-if="(col === 'URI' || col === 'IRI') && row[col]">
               <a class="uri" :href="cellText(row[col])" target="_blank" rel="noopener">{{ cellText(row[col]) }}</a>
               <a href="#" class="sparql-link" @click.prevent="openInSparqlEditor(rowUri(row))"> (in Sparql) </a>
+            </template>
+            <template v-else-if="col === 'keyword_reference'">
+              <template v-for="(part, pi) in keywordReferenceParts(row[col])" :key="pi">
+                <b v-if="part.bold">{{ part.text }}</b>
+                <template v-else>{{ part.text }}</template>
+              </template>
             </template>
             <template v-else>{{ cellText(row[col]) }}</template>
             <template v-if="colIdx === 1 && rowUri(row)">
