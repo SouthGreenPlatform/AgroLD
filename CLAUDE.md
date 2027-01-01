@@ -141,6 +141,12 @@ All the commands below were run for this analysis (throwaway venv,
   npm run build            # prod — verified, succeeds (only pre-existing
                             #   CSS warnings, vendor IE hacks)
   npm run lint             # oxlint + eslint
+  npm run type-check       # vue-tsc --build -- the real type-check; `vue-tsc
+                            #   --noEmit` is a no-op under this repo's root
+                            #   tsconfig.json (project references, "files":
+                            #   []) and silently checks nothing (see point 28).
+                            #   9 known pre-existing errors on main, unrelated
+                            #   to Advanced Search.
   ```
 
 ## Configuration & environment variables
@@ -538,17 +544,15 @@ via `python-dotenv` in `config/settings.py`).
     component too; `search.js` was dropped 2027-01-01, see point 27: its
     keyword-search results table, and with it the last legacy
     implementation of the "(in Sparql)" handoff, is now a native Vue
-    component too) via `addPlugin()` and bridges state through
-    `window.ModalContext`/`window.SearchContext` globals (see point 12)
-    rather than Vue's own reactivity. As of point 27, every modal tab's
+    component too) via `addPlugin()` and bridges state through a
+    `window.ModalContext` global (see point 12; `window.SearchContext`,
+    the form's own equivalent global, was retired in point 28) rather
+    than Vue's own reactivity. As of point 28, every modal tab's
     *content* (Proteins, Orthology, Regulators, Publications, Terms
-    associated, View as graph, Expression, See also) renders through a
-    native Vue island, and the keyword search's own results table
-    renders through a plain child component in `AdvancedSearch.vue`'s
-    own template (not an island mounted through the modal tabs' shared
-    bridge — point 27 explains why that distinction mattered) — but
-    the bridge layer around them is still legacy: the keyword search
-    form itself (the `<input>`/dropdown/button UI), each entity
+    associated, View as graph, Expression, See also), the keyword
+    search's own results table, and the keyword search form itself
+    (the `<input>`/dropdown/button UI) are all native Vue — but the
+    bridge layer around them is still legacy: each entity
     script's own scaffolding (`getDescription`, `addEvents`, the `html`
     template that builds the modal's tab strip), the Bootstrap modal
     itself, and the `window.ModalContext`/`invoke()` wiring that opens a
@@ -567,10 +571,8 @@ via `python-dotenv` in `config/settings.py`).
     `window.*` globals, Vue-managed DOM instead of direct jQuery calls,
     standard CSS instead of Bootstrap v4 data-API wiring) is the
     planned way to retire this whole bridge layer, but as its own
-    separate, planned effort — scope is now just the keyword search form
-    itself (the `<input>`/dropdown/button UI, still jQuery-bridged
-    through `window.SearchContext`) and the entity-script/modal
-    scaffolding described above (point 27's own text has more detail on
+    separate, planned effort — scope is now just the entity-script/modal
+    scaffolding described above (point 28's own text has more detail on
     what this no longer includes).
 16. **✅ Added (2026-12-28) — SparqlEditor "Graph" tab, reusing point
     13's cytoscape.js integration.** `conceptGraph.ts` now exports a
@@ -1069,7 +1071,8 @@ via `python-dotenv` in `config/settings.py`).
     leftover state from the forced-error test. Terms associated
     (its `onclick` was simplified as part of removing
     `currentPublicationPage`) re-checked working.
-    `npx vue-tsc --noEmit` and `npm run build` both pass cleanly.
+    `npx vue-tsc --noEmit` and `npm run build` both pass cleanly
+    (correction: `--noEmit` was later found to be a no-op here, see point 28).
 23. **✅ Added (2026-12-31) — Advanced Search's Gene "Terms associated"
     tab migrated to native Vue, step 5 of point 15's planned rewrite,
     and removal of the jQuery DataTables plugin.** `lib.js`'s
@@ -1220,7 +1223,8 @@ via `python-dotenv` in `config/settings.py`).
       result in the UI — no way to tell the two apart or retry
       differently, the same class of limitation already noted for
       Publications' EuropePMC dependency in point 22.
-    `npx vue-tsc --noEmit` and `npm run build` both pass cleanly.
+    `npx vue-tsc --noEmit` and `npm run build` both pass cleanly
+    (correction: `--noEmit` was later found to be a no-op here, see point 28).
 24. **Tracked (2026-12-31, not started) — Gramene's REST API has moved
     on to a new version (`v70`) that is not backward-compatible with
     the query shape `core/external_services.py:
@@ -1328,7 +1332,8 @@ via `python-dotenv` in `config/settings.py`).
     here) confirms all 3 `href`s update for a rice gene name too. No
     new console errors (only the 2 known pre-existing harmless "Access
     to storage is not allowed from this context" exceptions).
-    `npx vue-tsc --noEmit` and `npm run build` both pass cleanly.
+    `npx vue-tsc --noEmit` and `npm run build` both pass cleanly
+    (correction: `--noEmit` was later found to be a no-op here, see point 28).
     **Remaining scope of point 15's rewrite**: See also (custom list
     rendering, `gene.js`'s `searchMoreInformations`, confirmed via
     `grep` to be Gene-only like Expression) is migrated next, in point
@@ -1366,7 +1371,8 @@ via `python-dotenv` in `config/settings.py`).
     Retry states were checked with a fake `fetchPage` (30 rows, then
     empty with Previous still visible, then a rejection showing Retry,
     then recovery). No new console errors. `npx vue-tsc --noEmit` and
-    `npm run build` both pass.
+    `npm run build` both pass (correction: `--noEmit` was later found
+    to be a no-op here, see point 28).
     **Scope note**: every modal tab's content is now a native Vue
     island. The keyword search form, each entity script's own
     scaffolding, the Bootstrap modal, and the `ModalContext`/`invoke()`
@@ -1512,11 +1518,155 @@ via `python-dotenv` in `config/settings.py`).
     noted in points 19/20.
     No new console errors beyond the 2 known pre-existing harmless
     "Access to storage is not allowed from this context" exceptions.
-    `npx vue-tsc --noEmit` and `npm run build` both pass cleanly.
-    **Remaining scope of point 15's rewrite**: only the keyword search
-    form's own `<input>`/dropdown/button UI (still jQuery-bridged
-    through `window.SearchContext`) and the entity-script/modal
-    scaffolding (`getDescription`/`addEvents`/the `html` tab-strip
-    template/the Bootstrap modal itself/`window.ModalContext`/`invoke()`)
-    remain legacy — every modal tab's content and the keyword search's
-    own results table are now native Vue.
+    `npx vue-tsc --noEmit` and `npm run build` both pass cleanly
+    (correction: `--noEmit` was later found to be a no-op here, see point 28).
+    **Remaining scope of point 15's rewrite, superseded by point 28**:
+    at this point only the keyword search form's own
+    `<input>`/dropdown/button UI (still jQuery-bridged through
+    `window.SearchContext`) and the entity-script/modal scaffolding
+    remained legacy — the form itself was migrated next, in point 28.
+28. **✅ Added (2027-01-01) — Advanced Search's keyword search form
+    migrated to native Vue, retiring `window.SearchContext`.**
+    `AdvancedSearchForm.vue` was already a `.vue` SFC, but its entire
+    behavior lived inside a `$(document).ready(...)` jQuery block:
+    wiring the "Filter by" dropdown's 5 items, the Enter-key shortcut,
+    the Search button's validation/submit, and declaring
+    `window.SearchContext = {type, uri, keyword, ACTIVE}` for
+    `AdvancedSearchModal.vue` to read. Rewritten with local `ref`s
+    (`selectedType`/`selectedLabel`/`placeholder`/`keyword`/`message`/
+    `dropdownOpen`) and no jQuery at all; `type`/`keyword` stay local
+    until the Search button (or Enter) emits `search`, matching the
+    existing `emit`-based contract `AdvancedSearch.vue` already
+    consumed (point 27).
+    **`window.SearchContext` fully retired, not just emptied** — a grep
+    across `src/`/`public/scripts/` before starting found only 2 live
+    reads of it outside the form itself, both in
+    `AdvancedSearchModal.vue`: `SearchContext.uri = ...` (a write with
+    no reader anywhere — dead code, deleted) and
+    `ModalContext.ACTIVE = window[SearchContext.type]`, used only on
+    the very first modal open (`MODAL_OPEN == 0`) as a fallback for
+    `ModalContext.ACTIVE = window[n]` (`n` being the clicked `.mdpre`
+    link's own `name` attribute). Confirmed via grep that `.mdpre` is
+    emitted only by `PaginatedResultTab.vue` now (point 20), which
+    always sets `:name="entityType"` correctly on every such link — so
+    `n` is reliable on every call, not just after the first. The
+    `MODAL_OPEN == 0` branch was therefore dead weight:
+    `initModalContent(n)` now always uses `window[n]`, with no
+    behavior change (verified live: opening a QTL entity first, a Gene
+    entity first, and a Gene modal's own "Proteins" tab leading into a
+    second, nested Protein modal all resolved to the correct entity
+    script).
+    **Vue-managed dropdown, not Bootstrap's**: `data-toggle="dropdown"`
+    was dropped — the menu's visibility is now driven entirely by a
+    `dropdownOpen` ref, closed on selection, on an outside click
+    (`document.addEventListener('click', ...)`, added in `onMounted`
+    and removed in `onBeforeUnmount`) and on Escape. Live DOM inspection
+    on `main` first confirmed arrow-key navigation was never functional
+    in this dropdown to begin with (focus stayed on the toggle button),
+    so the rewrite doesn't need to add it to match existing behavior.
+    **Bug found and fixed during browser verification, not by code
+    review**: an initial `v-show="dropdownOpen"` never actually showed
+    the menu. Bootstrap's own `.dropdown-menu` CSS rule sets
+    `display: none` unconditionally (relying on a sibling `.show`
+    *parent* class, no longer toggled since Bootstrap's JS/data-API is
+    bypassed here, to override it via a CSS combinator) — `v-show`
+    merely clears Vue's own inline override and falls back to that
+    base rule, which stays `none` either way. Fixed with an explicit
+    `:style="{ display: dropdownOpen ? 'block' : 'none' }"`, which wins
+    over the class rule regardless. Caught live (`aria-expanded`
+    flipped to `true` on click, but the menu's computed `display`
+    stayed `none`) rather than assumed from reading the CSS.
+    **Dead "History" button removed**: `#historyAdvanced`/
+    `#historyAdvancedList`/`#historyAdvancedListPush` had no code
+    anywhere populating or reading the panel (confirmed by grep) — a
+    never-implemented feature, not a regression. Put to the user rather
+    than silently kept or dropped; they chose to remove it.
+    **`vue-tsc --noEmit` discovered to be a no-op, correcting every
+    prior "type-check passes" claim in points 16–27**: the root
+    `tsconfig.json` uses TypeScript's project-references style
+    (`"files": []`, only `references`), under which `vue-tsc --noEmit`
+    silently checks nothing. The real command — matching `package.json`'s
+    own `"type-check": "vue-tsc --build"` script — is `vue-tsc --build`.
+    Run against clean `main` before this step's changes: **36 real
+    pre-existing errors**, 27 of them inside `AdvancedSearchForm.vue`
+    itself (almost all `Cannot find name '$'`/`Property 'SearchContext'
+    does not exist on type 'Window'`, from the removed jQuery block).
+    After this rewrite, `vue-tsc --build --force` shows exactly the
+    same **9** errors as the unrelated baseline (`Footer.vue`/
+    `Documentation.vue`/`ApiDoc.vue`/`AdvancedSearchModal.vue` missing
+    declaration files, `conceptGraph.ts`'s cytoscape `Stylesheet` type,
+    `SparqlEditor.vue`'s one ref-type mismatch, and `AdvancedSearch.vue`'s
+    3 `Cannot find name 'YASR'` errors — the latter also confirms the
+    YASR block flagged as "probably dead" in point 27 is not
+    type-checked/declared anywhere either, a second signal it's unused)
+    — confirming this rewrite fixed every
+    `AdvancedSearchForm.vue`-specific error and introduced none. Every
+    prior "`npx vue-tsc --noEmit` passes cleanly" claim in points 16–27
+    verified nothing; `vue-tsc --build` is the command to use from here
+    on.
+    **Verified with real clicks.** On a page loaded directly at
+    `/advanced-search` (a narrowed browser window, not the responsive
+    breakpoint itself — the resize tool couldn't reliably size the
+    viewport below ~778px in this environment): searching with no type
+    selected shows "Select a type please" with no request sent
+    (confirmed via the network panel); selecting QTL, searching
+    "drought", sends exactly one GET
+    (`qtls/by-keyword/?keyword=drought&...`) and renders the same rows
+    as before this change; switching the filter dropdown to "Gene"
+    *without* submitting leaves the QTL results on screen unchanged,
+    and clicking `(display)` on a QTL row still opens a `QTL > 298`
+    modal (not Gene) — proving the type/keyword stay local until submit
+    and don't leak into already-rendered rows; from inside that flow,
+    searching Gene `AT4G08920`, opening its modal, and clicking
+    `(display)` on its Proteins tab's one row correctly opens a nested
+    `PROTEIN > Q43125` modal (exercising the `MODAL_OPEN >= 2` branch
+    post-cleanup); the dropdown closes on an outside click and on
+    Escape.
+    On a separate tab, through the app's own nav (Home → Search →
+    Advanced Search, not a URL load), with a gene search already
+    mounted from a prior run: leaving via the AgroLD logo, reopening
+    Advanced Search from the nav menu, selecting Gene, and submitting
+    `AT4G08920` with **Enter** (not the button) sent exactly one new
+    GET, confirming no stale mounted instance double-fetched; clicking
+    `(Visualize)` on that result correctly opened its `GENE >
+    AT4G08920` modal (the same `window[n]` resolution exercised from a
+    different `.mdpre` link than `(display)`); selecting each of the 5
+    types in turn (Gene, Protein, QTL, Pathway, Ontology) was checked
+    via the DOM directly (`#afft`'s text, `#keyword`'s placeholder, and
+    the menu's computed `display`), confirming each updates the label
+    and placeholder and closes the menu. No new console errors beyond
+    the 2 known pre-existing harmless "Access to storage is not
+    allowed from this context" exceptions.
+    **Existing behavior confirmed, not changed**: an empty keyword is
+    still sent (no extra validation was added beyond "a type must be
+    selected", matching the pre-existing form). Checked what the
+    backend actually does with it, via a direct `curl` against
+    `GET .../qtls/by-keyword/?keyword=&...`: **HTTP 502**, with
+    `detail` showing Virtuoso's own error — `XM028: Free-text
+    expression, line 1: phrase consists of noise words exclusively` —
+    from `core/sparql_client.py:keyword_search`'s generated
+    `?o1 bif:contains '("")'`. Rendered by the existing error UI
+    (`PaginatedResultTab.vue`'s error state, with Retry), not a crash.
+    Pre-existing on `main`, out of scope here — tracked as its own
+    follow-up in point 29.
+    `npm run build` passes cleanly.
+29. **Tracked (2027-01-01, not started) — an empty keyword search
+    returns HTTP 502 instead of an empty result or a 400.** Found while
+    verifying point 28's keyword search form preserves its pre-existing
+    "no extra validation beyond a type being selected" behavior: a type
+    selected with no keyword text still submits (by design, unchanged),
+    and the backend's `GET /api/<entity>/by-keyword/?keyword=&...`
+    (confirmed on `qtls/by-keyword/`, and by code reading the same
+    `core/sparql_client.py:keyword_search` helper every other
+    entity's `by-keyword/` endpoint shares) fails with a **502**, whose
+    `detail` carries Virtuoso's own error: `XM028: Free-text
+    expression, line 1: phrase consists of noise words exclusively`,
+    from the generated `?o1 bif:contains '("")'` — an empty string
+    isn't a valid `bif:contains` search term for Virtuoso. The frontend
+    already handles this gracefully (renders as the existing error
+    state with Retry, no crash), so this is a backend-only fix: either
+    reject an empty/blank `keyword` with a 400 before building the
+    SPARQL (consistent with `core/sparql_safety.py`'s existing
+    400-on-bad-input pattern, see point 1), or skip the `bif:contains`
+    clause entirely for an empty keyword and return an unfiltered page.
+    Not fixed here (out of scope for this frontend PR).

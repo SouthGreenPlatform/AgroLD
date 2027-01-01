@@ -54,8 +54,7 @@ function onDisplayClick(e) {
   if (++MODAL_OPEN < 2) {
     $('body #result-modal').modal();
     console.log('************ # CACHE URI ' + ModalContext.uri);
-  } else
-    SearchContext.uri = decodeURIComponent(e.target.id);
+  }
   e.preventDefault();
 }
 
@@ -76,11 +75,8 @@ onUnmounted(() => {
 function initModalContent(n) {
   console.log('####--- MODAL ---####');
   console.log('# -- initModalContent()');
-  // get the select type through research context 
-  if (MODAL_OPEN == 0)
-    ModalContext.ACTIVE = window[SearchContext.type];
-  else
-    ModalContext.ACTIVE = window[n];
+  // n is the clicked .mdpre link's own `name`, always set by PaginatedResultTab.vue.
+  ModalContext.ACTIVE = window[n];
   WaitingModal(0);
   // Tear down any "View as graph"/paginated-table island mounted for the
   // previously open entity before this wholesale jQuery .html() replacement
