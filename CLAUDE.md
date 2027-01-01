@@ -1647,5 +1647,26 @@ via `python-dotenv` in `config/settings.py`).
     from `core/sparql_client.py:keyword_search`'s generated
     `?o1 bif:contains '("")'`. Rendered by the existing error UI
     (`PaginatedResultTab.vue`'s error state, with Retry), not a crash.
-    Pre-existing on `main`, out of scope here.
+    Pre-existing on `main`, out of scope here — tracked as its own
+    follow-up in point 29.
     `npm run build` passes cleanly.
+29. **Tracked (2027-01-01, not started) — an empty keyword search
+    returns HTTP 502 instead of an empty result or a 400.** Found while
+    verifying point 28's keyword search form preserves its pre-existing
+    "no extra validation beyond a type being selected" behavior: a type
+    selected with no keyword text still submits (by design, unchanged),
+    and the backend's `GET /api/<entity>/by-keyword/?keyword=&...`
+    (confirmed on `qtls/by-keyword/`, and by code reading the same
+    `core/sparql_client.py:keyword_search` helper every other
+    entity's `by-keyword/` endpoint shares) fails with a **502**, whose
+    `detail` carries Virtuoso's own error: `XM028: Free-text
+    expression, line 1: phrase consists of noise words exclusively`,
+    from the generated `?o1 bif:contains '("")'` — an empty string
+    isn't a valid `bif:contains` search term for Virtuoso. The frontend
+    already handles this gracefully (renders as the existing error
+    state with Retry, no crash), so this is a backend-only fix: either
+    reject an empty/blank `keyword` with a 400 before building the
+    SPARQL (consistent with `core/sparql_safety.py`'s existing
+    400-on-bad-input pattern, see point 1), or skip the `bif:contains`
+    clause entirely for an empty keyword and return an unfiltered page.
+    Not fixed here (out of scope for this frontend PR).
