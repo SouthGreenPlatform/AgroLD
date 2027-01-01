@@ -1719,29 +1719,47 @@ via `python-dotenv` in `config/settings.py`).
     Pre-existing on `main`, out of scope here — tracked as its own
     follow-up in point 29.
     `npm run build` passes cleanly.
-29. **Tracked (2027-01-01, not started) — an empty keyword search
-    returns HTTP 502 instead of an empty result or a 400.** Found while
-    verifying point 28's keyword search form preserves its pre-existing
-    "no extra validation beyond a type being selected" behavior: a type
-    selected with no keyword text still submits (by design, unchanged),
-    and the backend's `GET /api/<entity>/by-keyword/?keyword=&...`
-    (confirmed on `qtls/by-keyword/`, and by code reading the same
-    `core/sparql_client.py:keyword_search` helper every other
-    entity's `by-keyword/` endpoint shares) fails with a **502** from
-    Virtuoso's own error: `XM028: Free-text expression, line 1: phrase
-    consists of noise words exclusively`, from the generated `?o1
-    bif:contains '("")'` — an empty string isn't a valid `bif:contains`
-    search term for Virtuoso. Since point 9's fix, that `XM028` text is
-    only in the server log, not in the response's `detail` (a generic
-    message) — reproduce this one by running the server and checking
-    its log, not just the HTTP response. The frontend
-    already handles this gracefully (renders as the existing error
-    state with Retry, no crash), so this is a backend-only fix: either
-    reject an empty/blank `keyword` with a 400 before building the
-    SPARQL (consistent with `core/sparql_safety.py`'s existing
-    400-on-bad-input pattern, see point 1), or skip the `bif:contains`
-    clause entirely for an empty keyword and return an unfiltered page.
-    Not fixed here (out of scope for this frontend PR).
+29. **✅ Fixed (2027-01-01) — an empty keyword search returned HTTP 502
+    instead of a 400.** Found while verifying point 28's keyword search
+    form preserves its pre-existing "no extra validation beyond a type
+    being selected" behavior: a type selected with no keyword text still
+    submits (by design, unchanged), and the backend's `GET
+    /api/<entity>/by-keyword/?keyword=&...` used to fail with a **502**
+    from Virtuoso's own error: `XM028: Free-text expression, line 1:
+    phrase consists of noise words exclusively`, from the generated
+    `?o1 bif:contains '("")'` — an empty string isn't a valid
+    `bif:contains` search term for Virtuoso. **Correcting the original
+    wording**: only 4 of the 5 `by-keyword/` endpoints actually share
+    `core/sparql_client.py:keyword_search` (genes, proteins, qtls,
+    pathways — confirmed via `grep`); `ontologies/terms/by-keyword/` has
+    its own, unrelated implementation
+    (`ontologies/dao.py:get_ontology_terms_by_keyword`, a `REGEX`
+    match, not `bif:contains`) and was never affected — confirmed live,
+    it already returned `200 []` for an empty keyword, both before and
+    after this fix. **Fix**: `keyword_search` now raises
+    `SparqlInputError("keyword must not be empty")` — same as any other
+    rejected client input (point 1) — whenever the keyword has no
+    non-whitespace token, before building any SPARQL; `core/exceptions.py`
+    turns that into a 400 automatically, with no code changes there.
+    The frontend's existing error state (Retry, no crash) already
+    covered this either way — no frontend change was needed; its error
+    message only shows the HTTP status and endpoint, not the body's
+    `detail`, so it now reads "Request failed (400): ..." instead of
+    "(502): ...". `llm/services.py:_resolve_entity_uri` also calls
+    `keyword_search` (to ground chat replies), but its call is already
+    wrapped in a broad `except Exception`, and is only reached with a
+    non-empty candidate token to begin with — confirmed by reading the
+    code that this new exception type needs no extra handling there.
+    Verified live: `GET .../qtls/by-keyword/?keyword=` and
+    `?keyword=%20%20` (whitespace-only) both now return `400
+    {"error": "Invalid parameter", "detail": "keyword must not be
+    empty"}` on all 4 affected endpoints; a real keyword (`drought`) is
+    unaffected; a pure noise word (`a`/`is`/`and`/`the`) does **not**
+    trigger `XM028` as the error's own wording might suggest — Virtuoso
+    only rejects the literal empty-phrase case, and just returns an
+    empty result for those, confirmed live, so no stop-word list is
+    needed here. Covered by 3 new
+    tests in `core/tests.py` (`KeywordSearchEmptyKeywordTests`).
 30. **Added (2027-01-01) — Advanced Search's entity-script/modal
     scaffolding migrated to native Vue, the last part of point 15's
     rewrite.** Removed: the 5 legacy entity scripts
