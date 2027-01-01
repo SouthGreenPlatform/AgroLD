@@ -75,13 +75,7 @@ onUnmounted(() => {
 function initModalContent(n) {
   console.log('####--- MODAL ---####');
   console.log('# -- initModalContent()');
-  // n is always the clicked .mdpre link's own `name` attribute, which
-  // PaginatedResultTab.vue sets to its entityType prop on every row it
-  // renders -- reliable on every call, not just after MODAL_OPEN has
-  // already been incremented once. This used to special-case the very
-  // first open (MODAL_OPEN == 0) by reading window.SearchContext.type
-  // instead, a global the keyword search form had to keep in sync for
-  // no other reason (see CLAUDE.md point 28).
+  // n is the clicked .mdpre link's own `name`, always set by PaginatedResultTab.vue.
   ModalContext.ACTIVE = window[n];
   WaitingModal(0);
   // Tear down any "View as graph"/paginated-table island mounted for the

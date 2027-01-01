@@ -141,6 +141,12 @@ All the commands below were run for this analysis (throwaway venv,
   npm run build            # prod — verified, succeeds (only pre-existing
                             #   CSS warnings, vendor IE hacks)
   npm run lint             # oxlint + eslint
+  npm run type-check       # vue-tsc --build -- the real type-check; `vue-tsc
+                            #   --noEmit` is a no-op under this repo's root
+                            #   tsconfig.json (project references, "files":
+                            #   []) and silently checks nothing (see point 28).
+                            #   9 known pre-existing errors on main, unrelated
+                            #   to Advanced Search.
   ```
 
 ## Configuration & environment variables
@@ -1065,7 +1071,8 @@ via `python-dotenv` in `config/settings.py`).
     leftover state from the forced-error test. Terms associated
     (its `onclick` was simplified as part of removing
     `currentPublicationPage`) re-checked working.
-    `npx vue-tsc --noEmit` and `npm run build` both pass cleanly.
+    `npx vue-tsc --noEmit` and `npm run build` both pass cleanly
+    (correction: `--noEmit` was later found to be a no-op here, see point 28).
 23. **✅ Added (2026-12-31) — Advanced Search's Gene "Terms associated"
     tab migrated to native Vue, step 5 of point 15's planned rewrite,
     and removal of the jQuery DataTables plugin.** `lib.js`'s
@@ -1216,7 +1223,8 @@ via `python-dotenv` in `config/settings.py`).
       result in the UI — no way to tell the two apart or retry
       differently, the same class of limitation already noted for
       Publications' EuropePMC dependency in point 22.
-    `npx vue-tsc --noEmit` and `npm run build` both pass cleanly.
+    `npx vue-tsc --noEmit` and `npm run build` both pass cleanly
+    (correction: `--noEmit` was later found to be a no-op here, see point 28).
 24. **Tracked (2026-12-31, not started) — Gramene's REST API has moved
     on to a new version (`v70`) that is not backward-compatible with
     the query shape `core/external_services.py:
@@ -1324,7 +1332,8 @@ via `python-dotenv` in `config/settings.py`).
     here) confirms all 3 `href`s update for a rice gene name too. No
     new console errors (only the 2 known pre-existing harmless "Access
     to storage is not allowed from this context" exceptions).
-    `npx vue-tsc --noEmit` and `npm run build` both pass cleanly.
+    `npx vue-tsc --noEmit` and `npm run build` both pass cleanly
+    (correction: `--noEmit` was later found to be a no-op here, see point 28).
     **Remaining scope of point 15's rewrite**: See also (custom list
     rendering, `gene.js`'s `searchMoreInformations`, confirmed via
     `grep` to be Gene-only like Expression) is migrated next, in point
@@ -1362,7 +1371,8 @@ via `python-dotenv` in `config/settings.py`).
     Retry states were checked with a fake `fetchPage` (30 rows, then
     empty with Previous still visible, then a rejection showing Retry,
     then recovery). No new console errors. `npx vue-tsc --noEmit` and
-    `npm run build` both pass.
+    `npm run build` both pass (correction: `--noEmit` was later found
+    to be a no-op here, see point 28).
     **Scope note**: every modal tab's content is now a native Vue
     island. The keyword search form, each entity script's own
     scaffolding, the Bootstrap modal, and the `ModalContext`/`invoke()`
@@ -1508,7 +1518,8 @@ via `python-dotenv` in `config/settings.py`).
     noted in points 19/20.
     No new console errors beyond the 2 known pre-existing harmless
     "Access to storage is not allowed from this context" exceptions.
-    `npx vue-tsc --noEmit` and `npm run build` both pass cleanly.
+    `npx vue-tsc --noEmit` and `npm run build` both pass cleanly
+    (correction: `--noEmit` was later found to be a no-op here, see point 28).
     **Remaining scope of point 15's rewrite, superseded by point 28**:
     at this point only the keyword search form's own
     `<input>`/dropdown/button UI (still jQuery-bridged through
@@ -1584,40 +1595,57 @@ via `python-dotenv` in `config/settings.py`).
     same **9** errors as the unrelated baseline (`Footer.vue`/
     `Documentation.vue`/`ApiDoc.vue`/`AdvancedSearchModal.vue` missing
     declaration files, `conceptGraph.ts`'s cytoscape `Stylesheet` type,
-    `AdvancedSearch.vue`'s 3 `Cannot find name 'YASR'` errors — the
-    latter also confirms the YASR block flagged as "probably dead" in
-    point 27 is not type-checked/declared anywhere either, a second
-    signal it's unused) — confirming this rewrite fixed every
+    `SparqlEditor.vue`'s one ref-type mismatch, and `AdvancedSearch.vue`'s
+    3 `Cannot find name 'YASR'` errors — the latter also confirms the
+    YASR block flagged as "probably dead" in point 27 is not
+    type-checked/declared anywhere either, a second signal it's unused)
+    — confirming this rewrite fixed every
     `AdvancedSearchForm.vue`-specific error and introduced none. Every
     prior "`npx vue-tsc --noEmit` passes cleanly" claim in points 16–27
     verified nothing; `vue-tsc --build` is the command to use from here
     on.
-    **Verified with real clicks, through the app's own nav (Home →
-    Search → Advanced Search), not a URL load**: searching with no type
+    **Verified with real clicks.** On a page loaded directly at
+    `/advanced-search` (a narrowed browser window, not the responsive
+    breakpoint itself — the resize tool couldn't reliably size the
+    viewport below ~778px in this environment): searching with no type
     selected shows "Select a type please" with no request sent
-    (confirmed via the network panel); selecting each of the 5 types
-    updates the button label and the keyword placeholder and closes the
-    menu; the dropdown closes on an outside click and on Escape;
-    searching QTL "drought" sends exactly one GET
+    (confirmed via the network panel); selecting QTL, searching
+    "drought", sends exactly one GET
     (`qtls/by-keyword/?keyword=drought&...`) and renders the same rows
     as before this change; switching the filter dropdown to "Gene"
     *without* submitting leaves the QTL results on screen unchanged,
     and clicking `(display)` on a QTL row still opens a `QTL > 298`
-    modal (not Gene) — proving the type/keyword stay local until
-    submit and don't leak into already-rendered rows; from inside that
-    flow, searching Gene `AT4G08920`, opening its modal, and clicking
+    modal (not Gene) — proving the type/keyword stay local until submit
+    and don't leak into already-rendered rows; from inside that flow,
+    searching Gene `AT4G08920`, opening its modal, and clicking
     `(display)` on its Proteins tab's one row correctly opens a nested
     `PROTEIN > Q43125` modal (exercising the `MODAL_OPEN >= 2` branch
-    post-cleanup); leaving via the nav and searching again sends
-    exactly one GET, no stale mounted state. No new console errors
-    beyond the 2 known pre-existing harmless "Access to storage is not
+    post-cleanup); the dropdown closes on an outside click and on
+    Escape.
+    On a separate tab, through the app's own nav (Home → Search →
+    Advanced Search, not a URL load), with a gene search already
+    mounted from a prior run: leaving via the AgroLD logo, reopening
+    Advanced Search from the nav menu, selecting Gene, and submitting
+    `AT4G08920` with **Enter** (not the button) sent exactly one new
+    GET, confirming no stale mounted instance double-fetched; clicking
+    `(Visualize)` on that result correctly opened its `GENE >
+    AT4G08920` modal (the same `window[n]` resolution exercised from a
+    different `.mdpre` link than `(display)`); selecting each of the 5
+    types in turn (Gene, Protein, QTL, Pathway, Ontology) was checked
+    via the DOM directly (`#afft`'s text, `#keyword`'s placeholder, and
+    the menu's computed `display`), confirming each updates the label
+    and placeholder and closes the menu. No new console errors beyond
+    the 2 known pre-existing harmless "Access to storage is not
     allowed from this context" exceptions.
     **Existing behavior confirmed, not changed**: an empty keyword is
     still sent (no extra validation was added beyond "a type must be
     selected", matching the pre-existing form). Checked what the
-    backend actually does with it: `GET .../qtls/by-keyword/?keyword=&...`
-    returns **HTTP 502** (`core/sparql_client.py:keyword_search`'s
-    `bif:contains("")` construction fails in Virtuoso) — rendered by
-    the existing error UI (`PaginatedResultTab.vue`'s error state, with
-    Retry), not a crash. Pre-existing on `main`, out of scope here.
+    backend actually does with it, via a direct `curl` against
+    `GET .../qtls/by-keyword/?keyword=&...`: **HTTP 502**, with
+    `detail` showing Virtuoso's own error — `XM028: Free-text
+    expression, line 1: phrase consists of noise words exclusively` —
+    from `core/sparql_client.py:keyword_search`'s generated
+    `?o1 bif:contains '("")'`. Rendered by the existing error UI
+    (`PaginatedResultTab.vue`'s error state, with Retry), not a crash.
+    Pre-existing on `main`, out of scope here.
     `npm run build` passes cleanly.

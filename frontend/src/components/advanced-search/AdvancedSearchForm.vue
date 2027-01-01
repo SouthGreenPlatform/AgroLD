@@ -1,12 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue';
 
-// AdvancedSearch.vue renders KeywordSearchResults.vue for the emitted
-// type/keyword instead of this form calling a global search() (see
-// CLAUDE.md point 27). This component itself no longer touches jQuery or
-// window.SearchContext at all (point 28): AdvancedSearchModal.vue now
-// resolves the entity type from each result link's own `name` attribute
-// instead.
 const emit = defineEmits<{
   search: [type: string, keyword: string];
 }>();
@@ -31,7 +25,6 @@ const placeholder = ref('Search term, or select a filter on the left');
 const keyword = ref('');
 const message = ref('');
 const dropdownOpen = ref(false);
-const hasSearched = ref(false);
 
 const dropdownRef = ref<HTMLElement | null>(null);
 
@@ -73,7 +66,6 @@ function submitSearch(): void {
     return;
   }
   message.value = '';
-  hasSearched.value = true;
   emit('search', selectedType.value, keyword.value);
 }
 </script>
