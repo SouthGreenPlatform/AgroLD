@@ -9,6 +9,7 @@ shape the DRF views hand back to the frontend.
 """
 from __future__ import annotations
 
+import logging
 import re
 from typing import Iterable
 
@@ -18,9 +19,25 @@ from SPARQLWrapper import SPARQLWrapper
 
 from core.sparql_safety import SparqlInputError, escape_literal, validate_token
 
+logger = logging.getLogger(__name__)
+
 
 class SparqlQueryError(Exception):
-    """Raised when a query against the Virtuoso endpoint fails."""
+    """Raised when a query against the Virtuoso endpoint fails.
+
+    expose_detail controls whether core/exceptions.py is allowed to return
+    this error's message to the client as-is. True only for the open
+    /api/sparql/ passthrough proxy (execute_select_raw): there the query is
+    the client's own, and Virtuoso's real error message is the whole point
+    (SPARQL Editor debugging). False (default, used by execute_select) for
+    every DAO-built query, whose generated SPARQL text and raw Virtuoso
+    error are internal implementation detail the client didn't ask for and
+    can't act on -- logged here instead, never returned over HTTP.
+    """
+
+    def __init__(self, message: str, *, expose_detail: bool = False) -> None:
+        super().__init__(message)
+        self.expose_detail = expose_detail
 
 
 # SPARQL 1.1 Update operation keywords. A query containing any of these as
@@ -102,6 +119,7 @@ def execute_select(query: str, endpoint: str | None = None, timeout: int | None 
     try:
         results = wrapper.query().convert()
     except Exception as exc:  # network errors, timeouts, malformed queries, ...
+        logger.error("SPARQL query failed (query=%r): %s", query, exc)
         raise SparqlQueryError(str(exc)) from exc
     return flatten_bindings(results)
 
@@ -119,7 +137,10 @@ def execute_select_raw(query: str, endpoint: str | None = None, timeout: int | N
     try:
         return wrapper.query().convert()
     except Exception as exc:
-        raise SparqlQueryError(str(exc)) from exc
+        # expose_detail=True: this query is the client's own (the open
+        # proxy), so Virtuoso's real error is useful debugging info for
+        # them, not an internal-implementation leak -- see SparqlQueryError.
+        raise SparqlQueryError(str(exc), expose_detail=True) from exc
 
 
 def add_limit_offset(query: str, page: int, page_size: int) -> str:

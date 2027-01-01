@@ -13,9 +13,10 @@ from unittest.mock import patch
 
 from django.core.cache import cache
 from django.test import SimpleTestCase
+from rest_framework.test import APIRequestFactory
 
 from llm.services import _sanitize_history
-from llm.views import LlmRateThrottle
+from llm.views import LlmRateThrottle, chat
 
 
 class SanitizeHistoryTests(SimpleTestCase):
@@ -70,3 +71,35 @@ class LlmThrottleTests(SimpleTestCase):
             "/api/llm/", data={"message": "hi"}, content_type="application/json"
         )
         self.assertNotEqual(response.status_code, 429)
+
+
+class LlmErrorResponseTests(SimpleTestCase):
+    """A provider failure must not leak its raw message to the client
+    (point 9): that message can carry request/response internals, e.g.
+    the provider's own endpoint URL, that aren't the client's to see.
+
+    Calls the view directly via APIRequestFactory rather than
+    self.client.post: manage.py test forces DEBUG=False (Django's test
+    runner default), which re-enables the default LOGGING config's
+    mail_admins/AdminEmailHandler on the django.request logger for any
+    5xx response that goes through Django's full request/response cycle
+    -- unrelated to this fix, but that handler's own traceback-reporter
+    template rendering crashes under this environment's Python/Django
+    combination when the test client's template-rendering signal tries
+    to copy() its context. Calling the view directly skips that cycle
+    (and its log_response call) entirely, while still exercising the
+    view's own try/except, unaffected either way."""
+
+    def setUp(self):
+        cache.clear()
+
+    def test_provider_failure_returns_generic_message(self):
+        factory = APIRequestFactory()
+        request = factory.post("/api/llm/", {"message": "hi"}, format="json")
+        with patch(
+            "llm.views.generate_reply",
+            side_effect=RuntimeError("https://internal-provider-host/v1/messages timed out"),
+        ):
+            response = chat(request)
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.data, {"error": "LLM request failed"})

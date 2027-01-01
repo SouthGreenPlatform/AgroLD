@@ -1,8 +1,12 @@
+import logging
+
 from rest_framework.decorators import api_view, throttle_classes
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 
 from .services import LlmNotConfiguredError, generate_reply
+
+logger = logging.getLogger(__name__)
 
 
 class LlmRateThrottle(AnonRateThrottle):
@@ -26,6 +30,11 @@ def chat(request):
     except LlmNotConfiguredError as exc:
         return Response({"error": str(exc)}, status=503)
     except Exception as exc:  # upstream provider failure
-        return Response({"error": f"LLM request failed: {exc}"}, status=502)
+        # The raw provider error can include request/response internals
+        # (headers, endpoint URLs, occasionally part of the payload) that
+        # aren't the client's to see -- logged server-side instead, same
+        # principle as SparqlQueryError in core/exceptions.py.
+        logger.error("LLM request failed: %s", exc)
+        return Response({"error": "LLM request failed"}, status=502)
 
     return Response({"reply": reply})
