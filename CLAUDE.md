@@ -1256,7 +1256,7 @@ via `python-dotenv` in `config/settings.py`).
     Expression tab or a `viewExpression`-equivalent function) — three
     static external links (Expression Atlas, IC4R Rice Expression
     Database, IC4R Information Commons for Rice), no backend fetch at
-    all. New `ExpressionTab.vue` replaces `lib.js`'s
+    all. New `ExpressionTab.vue` replaces `gene.js`'s
     `$("#expressionResult").html(...)` string concatenation with Vue's
     `:href` binding (`encodeURIComponent`-wrapped), which also removes
     the unescaped-string-concatenation pattern as a side effect of the
@@ -1267,49 +1267,55 @@ via `python-dotenv` in `config/settings.py`).
     **Checked before writing any code, since a stale dead link would be
     silently carried forward by a naive 1:1 port**: real HTTP probes
     (`curl`, then a real browser for EBI since a bot-looking `curl`
-    request got a misleading 403) on `AT4G08920` (Arabidopsis) and a
-    real rice gene found via a live SPARQL query
-    (`LOC_Os12g44110`, found with `FILTER(CONTAINS(STR(?gene),
-    'LOC_Os'))` since no result happened to turn up via the app's own
-    keyword search for this ID format) found:
+    request got a misleading 403) on `AT4G08920` (Arabidopsis) and one
+    real rice gene (`LOC_Os12g44110`, found via a live SPARQL query,
+    `FILTER(CONTAINS(STR(?gene), 'LOC_Os'))`) found:
     - **Expression Atlas** (`ebi.ac.uk/gxa/genes/...`): URL scheme
       confirmed still correct (cross-checked against cached real
-      example URLs via a web search, e.g. `AT2G28950`), but the
-      service itself currently returns a generic 500 error page for
-      every gene tried, including previously-known-good ones — reads
-      as a live, temporary EBI-side outage, not a permanent
-      deprecation or URL-scheme change.
+      example URLs via a web search, e.g. `AT2G28950`), but a real
+      browser got a generic 500 error page on `AT4G08920`,
+      `AT2G28950` (a cached known-good example) and even the
+      service's own `/gxa/home` landing page — the home page erroring
+      too is the strongest signal this is a live, general EBI-side
+      outage right now, not something specific to one gene or a
+      permanent URL-scheme change. (The rice gene itself only got a
+      plain `curl` 403, not independently confirmed in a real browser.)
     - **IC4R Rice Expression Database** (`expression.ic4r.org`):
       confirmed dead at the DNS level — `NXDOMAIN`, the subdomain no
       longer exists at all.
     - **IC4R Information Commons for Rice** (`ic4r.org`): the domain
-      itself still resolves (Cloudflare-fronted), but every request
-      gets a Cloudflare 522 (origin server unreachable) — the site
-      behind Cloudflare is down.
-    Put to the user rather than decided silently (advisor's explicit
-    instruction: a dead link found during a migration is a product
-    decision, not a code one). **User's choice: keep all 3 links
-    unchanged** — a faithful 1:1 port, on the reasoning that both
-    failure modes found could still recover without any code change on
-    this side (EBI's outage, and IC4R's origin server both being things
-    this repo doesn't control), so removing a link now would be a
-    second point of drift to later notice and undo.
-    **Verified with real clicks and a direct `window.mountExpressionTab`
-    call**: `AT4G08920`'s Expression tab renders its 3 links with
-    `href`s identical to the legacy version's output
+      itself still resolves (Cloudflare-fronted). One request with a
+      browser user agent got a Cloudflare 522 (origin server
+      unreachable); two earlier plain `curl` requests without one
+      simply timed out with no response — consistent with the origin
+      being down, not confirmed identically on every attempt.
+    Put to the user rather than decided silently: a dead link found
+    mid-migration is a product decision, not a code one. Offered as a
+    multiple-choice question (keep all 3 as a faithful 1:1 port; drop
+    only the 2 confirmed-dead IC4R ones; drop all 3) — **the user
+    picked "keep all 3 unchanged."**
+    **Verified with real clicks through the actual modal flow (not just
+    a direct mount call, which alone couldn't distinguish the new code
+    from a cached old script) and a direct `window.mountExpressionTab`
+    call for a second gene**: `AT4G08920`'s Expression tab renders its
+    3 links with `href`s identical to the legacy version's output
     (`https://www.ebi.ac.uk/gxa/genes/AT4G08920`,
     `http://expression.ic4r.org/global-search?gene=AT4G08920`,
-    `http://ic4r.org/genes/IC4R-AT4G08920`); a direct
-    `window.mountExpressionTab('tempExpressionTest', 'LOC_Os12g44110')`
-    call (the app's own Gene keyword search didn't resolve this
-    particular rice gene ID format to a result, so this was the
-    faster, deterministic way to test a second gene name without
-    depending on that) confirms all 3 `href`s update accordingly. No
+    `http://ic4r.org/genes/IC4R-AT4G08920`); closing that modal,
+    searching a different gene (`AT1G35560`) and opening its own
+    Expression tab confirms
+    `!!document.querySelector('#expressionResult .expression-tab')` is
+    `true` (the new component, not stale markup) with 3 `AT1G35560`
+    links. A direct `window.mountExpressionTab('tempExpressionTest',
+    'LOC_Os12g44110')` call into a throwaway container (the app's own
+    Gene keyword search didn't return a result for this one rice gene
+    ID when tried — a separate observation, not investigated or fixed
+    here) confirms all 3 `href`s update for a rice gene name too. No
     new console errors (only the 2 known pre-existing harmless "Access
     to storage is not allowed from this context" exceptions).
     `npx vue-tsc --noEmit` and `npm run build` both pass cleanly.
     **Remaining scope of point 15's rewrite, now down to one tab**: See
-    also (custom list rendering, `lib.js`'s `searchMoreInformations`)
-    is the only modal tab still legacy, alongside the keyword form and
-    the SPARQL Editor handoff (`(in Sparql)`) — see point 15's own
-    updated text.
+    also (custom list rendering, `gene.js`'s `searchMoreInformations`,
+    confirmed via `grep` to be Gene-only like Expression) is the only
+    modal tab still legacy, alongside the keyword form and the SPARQL
+    Editor handoff (`(in Sparql)`) — see point 15's own updated text.

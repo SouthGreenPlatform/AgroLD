@@ -64,9 +64,10 @@ window.mountTermsAssociatedTab = mountTermsAssociatedTab;
 
 // Gene's "Expression" tab (three static external links, no fetch at
 // all): gene.js's viewExpression calls this instead of building the
-// <ul> itself with jQuery's .html() -- Vue's :href binding also removes
-// the (low-risk, since the value comes from the entity's own URI, not
-// raw user input) unescaped-string-concatenation pattern that built.
+// <ul> itself with jQuery's .html(). Vue's :href binding also removes
+// the unescaped-string-concatenation pattern that built it, though the
+// risk was always low (the value comes from the entity's own URI, not
+// raw user input).
 window.mountExpressionTab = mountExpressionTab;
 
 
