@@ -477,27 +477,35 @@ via `python-dotenv` in `config/settings.py`).
     existing `<5.0` bound (already resolving to 4.9.0, clean).
     **Still no update policy or `pip-audit`/Dependabot** wired into CI
     to catch the next round automatically — unchanged by this fix.
-11. **⚠️ Mitigated in code (2026-12-17), revocation in progress — GHCR
-    secret committed in clear text.** `frontend/argocd/vue-deployment.yaml`
-    contained a Kubernetes `Secret` (`.dockerconfigjson`) in base64,
-    which decoded to a real GitHub Personal Access Token (third-party
-    account, owned by "Bill"). Base64 is not encryption: the credential
-    was readable by anyone with access to the repo. Identical in the
-    separate `agrold-new-frontend`@`SparQL-LLM` repo (the import's
-    source, so not introduced by the merge, only duplicated by it).
-    Flagged by a Copilot review on PR #2.
+11. **⚠️ Mitigated in code (2026-12-17) — GHCR secret committed in
+    clear text. Closed from this repo's side (2027-01-01).**
+    `frontend/argocd/vue-deployment.yaml` contained a Kubernetes
+    `Secret` (`.dockerconfigjson`) in base64, which decoded to a real
+    GitHub Personal Access Token (third-party account, owned by
+    "Bill"). Base64 is not encryption: the credential was readable by
+    anyone with access to the repo. Identical in the separate
+    `agrold-new-frontend`@`SparQL-LLM` repo (the import's source, so not
+    introduced by the merge, only duplicated by it). Flagged by a
+    Copilot review on PR #2.
     **Done**: the literal `Secret` block was removed from the manifest
     in this PR, replaced with out-of-Git provisioning instructions
     (`kubectl create secret docker-registry` or a secrets manager).
-    **In progress**: Bill (the token's owner) committed (2026-12-17) to
-    revoking it, but the revocation itself is not yet effective — to
-    verify before considering this point closed.
-    **Still to do**: clean up the same file in
-    `agrold-new-frontend`@`SparQL-LLM` (out of this repo's scope); the
-    secret remains readable in both repos' Git history until it's
-    rewritten (`git filter-repo` or equivalent) — revoking the token
-    makes it harmless in the meantime, without erasing the past
-    exposure.
+    **Revocation**: Bill (the token's owner) committed on 2026-12-17 to
+    revoking it. Its actual effective status was never verifiable from
+    this repo or its tools — GitHub secret scanning is disabled on this
+    repo (confirmed via the API, so no alert tracks it), no PR/issue
+    here records a revocation, and actually testing the token against
+    GHCR to check would mean using someone else's real credential to
+    authenticate, which isn't something to do from here even to verify
+    a fix. The user re-notified Bill directly on 2027-01-01 and closes
+    this point on that basis — whether the token is in fact revoked is
+    Bill's own account state, outside this repository, and isn't
+    tracked further here.
+    **Still out of this repo's scope, unchanged**: the same file in
+    `agrold-new-frontend`@`SparQL-LLM`; the secret remains readable in
+    both repos' Git history until it's rewritten (`git filter-repo` or
+    equivalent) — revoking the token makes it harmless in the meantime,
+    without erasing the past exposure.
 12. **✅ Fixed (2026-12-17) — 17 pre-existing frontend bugs flagged by
     a Copilot review on PR #2**, inherited as-is from
     `agrold-new-frontend`, not introduced by the import. Handled in two
