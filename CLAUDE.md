@@ -535,11 +535,17 @@ via `python-dotenv` in `config/settings.py`).
     19: the "View as graph" tab it drove is now a native Vue component;
     `jquery.dataTables.min.js` was dropped the same day, see point 23:
     its only caller, Gene's "Terms associated" tab, is now a native Vue
-    component too) via `addPlugin()`, drives the result table and the
-    one tab still legacy (See also) through direct
-    jQuery/Bootstrap v4 DOM manipulation, and bridges
-    state through `window.ModalContext`/`window.SearchContext` globals
-    (see point 12) rather than Vue's own reactivity. Points 13 and 14
+    component too) via `addPlugin()` and bridges state through
+    `window.ModalContext`/`window.SearchContext` globals (see point 12)
+    rather than Vue's own reactivity. As of point 26, every modal tab's
+    *content* (Proteins, Orthology, Regulators, Publications, Terms
+    associated, View as graph, Expression, See also) renders through a
+    native Vue island — but the bridge layer around them is still
+    legacy: the keyword search form and its result table, each entity
+    script's own scaffolding (`getDescription`, `addEvents`, the `html`
+    template that builds the modal's tab strip), the Bootstrap modal
+    itself, and the `window.ModalContext`/`invoke()` wiring that opens a
+    tab and mounts its island in the first place. Points 13 and 14
     above, plus the `addPlugin()` ordering regression and the
     Bootstrap/knetmaps jQuery conflict, are all bugs in this bridge
     layer specifically — every time this page is touched there's a
@@ -554,11 +560,10 @@ via `python-dotenv` in `config/settings.py`).
     `window.*` globals, Vue-managed DOM instead of direct jQuery calls,
     standard CSS instead of Bootstrap v4 data-API wiring) is the
     planned way to retire this whole bridge layer, but as its own
-    separate, planned effort — scope includes the keyword form and the
-    one tab still legacy after points 19, 20, 21, 22, 23 and 25 (See
-    also), with the SPARQL Editor handoff (point 12, `(in Sparql)`) as
-    the highest-risk remaining part to reimplement without a
-    feature-parity regression.
+    separate, planned effort — scope is now just the keyword form, the
+    entity-script/modal scaffolding, and the SPARQL Editor handoff
+    (point 12, `(in Sparql)`), the highest-risk remaining part to
+    reimplement without a feature-parity regression.
 16. **✅ Added (2026-12-28) — SparqlEditor "Graph" tab, reusing point
     13's cytoscape.js integration.** `conceptGraph.ts` now exports a
     shared `mountGraph()` helper used by both `renderConceptGraph`
@@ -913,12 +918,12 @@ via `python-dotenv` in `config/settings.py`).
     **Not verified**: Pathway→Participating genes, for the same
     pre-existing reason as point 19's Pathway gap (zero Pathway-typed
     entities in the live store).
-    **Remaining scope, updated**: the keyword form, See also, and the
-    SPARQL Editor handoff (`(in Sparql)`, already matched exactly by
-    this step but not migrated off the `.mdpre`/legacy-link mechanism
-    itself) are still legacy. The filtered tabs (Orthology/Regulators/
-    PPI) are migrated in point 21; Publications in point 22; Gene's
-    "Terms associated" in point 23; Expression in point 25.
+    **Remaining scope, updated**: the keyword form and the SPARQL Editor
+    handoff (`(in Sparql)`, already matched exactly by this step but not
+    migrated off the `.mdpre`/legacy-link mechanism itself) are still
+    legacy. The filtered tabs (Orthology/Regulators/PPI) are migrated in
+    point 21; Publications in point 22; Gene's "Terms associated" in
+    point 23; Expression in point 25; See also in point 26.
 21. **✅ Added (2026-12-31) — Advanced Search's filtered paginated-table
     tabs migrated to native Vue, step 3 of point 15's planned rewrite.**
     The 3 tabs left out of point 20 because they carry a filter control
@@ -1314,8 +1319,46 @@ via `python-dotenv` in `config/settings.py`).
     new console errors (only the 2 known pre-existing harmless "Access
     to storage is not allowed from this context" exceptions).
     `npx vue-tsc --noEmit` and `npm run build` both pass cleanly.
-    **Remaining scope of point 15's rewrite, now down to one tab**: See
-    also (custom list rendering, `gene.js`'s `searchMoreInformations`,
-    confirmed via `grep` to be Gene-only like Expression) is the only
-    modal tab still legacy, alongside the keyword form and the SPARQL
-    Editor handoff (`(in Sparql)`) — see point 15's own updated text.
+    **Remaining scope of point 15's rewrite**: See also (custom list
+    rendering, `gene.js`'s `searchMoreInformations`, confirmed via
+    `grep` to be Gene-only like Expression) is migrated next, in point
+    26 — alongside the keyword form and the SPARQL Editor handoff
+    (`(in Sparql)`) — see point 15's own updated text.
+26. **Added (2027-01-01) — Advanced Search's Gene "See also" tab
+    migrated to native Vue, point 15's last modal-tab migration.**
+    `gene.js`'s `searchMoreInformations` built each link by string
+    concatenation into `<a href="...">` (the data observed is always a
+    well-formed URI, checked with a `FILTER(!STRSTARTS(STR(?link),
+    "http"))` query that returned zero rows, but nothing enforces that)
+    and never passed `page`/`pageSize`, so it always fetched page 0 at
+    the backend's default page size (10, per `core/pagination.py`) and
+    dropped the rest. A live count found genes with over 5000 distinct
+    see-also links. New `SeeAlsoTab.vue` adds real Next/Previous
+    pagination (its own simple list, not `PaginatedResultTab.vue`,
+    since a see-also row is a single external link rather than a
+    generic AgroLD entity) and uses Vue's text/`:href` binding instead
+    of string concatenation.
+    Pagination was checked before relying on it, since the DAO query
+    has no `ORDER BY` (the same shape flagged for Publications in point
+    22): looping `pageSize=500` for a gene with 5313 links returned
+    5313 unique rows with no gaps or duplicates, and fetching 10 pages
+    at `pageSize=30` returned 300 unique rows. Both passed, so the
+    backend query was left as is.
+    Verified with real clicks: `AT4G08920` (6 links) and `AT1G35560` (4
+    links) each render correctly with no pagination controls, found
+    through the app's own Gene search and `(display)`. The 5313-link
+    gene was also found through the app's own search and opened via
+    `(display)`; its See also tab's real Next button was clicked and
+    showed a different, later page. The Previous-button round trip back
+    to page 0's exact original list was checked through a direct
+    `window.mountSeeAlsoTab` call against the real API, not through a
+    second click in that same modal session. Empty-page, error and
+    Retry states were checked with a fake `fetchPage` (30 rows, then
+    empty with Previous still visible, then a rejection showing Retry,
+    then recovery). No new console errors. `npx vue-tsc --noEmit` and
+    `npm run build` both pass.
+    **Scope note**: every modal tab's content is now a native Vue
+    island. The keyword search form, each entity script's own
+    scaffolding, the Bootstrap modal, the `ModalContext`/`invoke()`
+    bridge, and the SPARQL Editor handoff are still legacy — see point
+    15's own text.
