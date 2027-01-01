@@ -74,13 +74,11 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
     );
   },
   viewExpression: function () {
-    // URLs redirecting to remote web service displaying the expression of genes in charts
+    // Migrated to a native Vue island (CLAUDE.md point 15 continued): same
+    // 3 static links as before, now Vue-bound (:href) instead of built by
+    // jQuery .html() string concatenation.
     var gene_name = ModalContext.uri.substring(ModalContext.uri.lastIndexOf('/') + 1);
-    $("#expressionResult").html('<ul>\n\
-         <li><a href="https://www.ebi.ac.uk/gxa/genes/' + gene_name + '" target="_blank">Expression Atlas</a></li>\n\
-    <li><a href="http://expression.ic4r.org/global-search?gene=' + gene_name + '" target="_blank">IC4R Rice Expression Database</a></li>\n\
-    <li><a href="http://ic4r.org/genes/IC4R-' + gene_name + '" target="_blank">IC4R  Information Commons for Rice</a></li>\n\
-    </ul>');
+    mountExpressionTab("expressionResult", gene_name);
   },
   searchPublications: function () {
     // Migrated to a native Vue island (CLAUDE.md point 15 continued): a

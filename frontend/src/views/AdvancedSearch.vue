@@ -8,7 +8,7 @@ import ArianThread from '@/components/shared/ArianThread.vue';
 import { useSpeciesStore } from '@/stores/species';
 import { renderConceptGraph } from '@/assets/scripts/conceptGraph';
 import { mountViewAsGraphTab } from '@/assets/scripts/viewAsGraphBridge';
-import { mountPaginatedResultTab, mountPublicationsTab, mountTermsAssociatedTab } from '@/assets/scripts/paginatedResultTabBridge';
+import { mountPaginatedResultTab, mountPublicationsTab, mountTermsAssociatedTab, mountExpressionTab } from '@/assets/scripts/paginatedResultTabBridge';
 
 declare global {
   interface Window {
@@ -18,6 +18,7 @@ declare global {
     mountPaginatedResultTab?: typeof mountPaginatedResultTab;
     mountPublicationsTab?: typeof mountPublicationsTab;
     mountTermsAssociatedTab?: typeof mountTermsAssociatedTab;
+    mountExpressionTab?: typeof mountExpressionTab;
   }
 }
 
@@ -60,6 +61,13 @@ window.mountPublicationsTab = mountPublicationsTab;
 // DataTables plugin's only caller on this page, so that plugin's script/
 // CSS are no longer loaded at all (see the addPlugin() chain below).
 window.mountTermsAssociatedTab = mountTermsAssociatedTab;
+
+// Gene's "Expression" tab (three static external links, no fetch at
+// all): gene.js's viewExpression calls this instead of building the
+// <ul> itself with jQuery's .html() -- Vue's :href binding also removes
+// the (low-risk, since the value comes from the entity's own URI, not
+// raw user input) unescaped-string-concatenation pattern that built.
+window.mountExpressionTab = mountExpressionTab;
 
 
 const variables = `

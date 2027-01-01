@@ -2,18 +2,20 @@ import { createApp, type App } from 'vue';
 import PaginatedResultTab, { type FilterConfig } from '@/components/advanced-search/PaginatedResultTab.vue';
 import PublicationsTab from '@/components/advanced-search/PublicationsTab.vue';
 import TermsAssociatedTab from '@/components/advanced-search/TermsAssociatedTab.vue';
+import ExpressionTab from '@/components/advanced-search/ExpressionTab.vue';
 
 // Bridges the legacy entity scripts (gene.js, protein.js, pathway.js,
 // ontology.js, qtl.js -- classic scripts, see CLAUDE.md point 15) to the
-// native PaginatedResultTab.vue/PublicationsTab.vue/TermsAssociatedTab.vue
-// "islands", the same pattern as viewAsGraphBridge.ts. Unlike the single
-// "View as graph" tab, several of these islands can be mounted into the
-// same modal at once (one per migrated tab, e.g. a Gene modal's "Proteins"
-// tab stays mounted while "Expression" -- still legacy -- is the visible
-// one), so apps are tracked by host id rather than as a single instance.
-// Publications and Terms associated share this same map/unmount mechanism
-// rather than getting their own bridge files, since their row rendering is
-// the only thing that differs -- mount/unmount bookkeeping is identical.
+// native PaginatedResultTab.vue/PublicationsTab.vue/TermsAssociatedTab.vue/
+// ExpressionTab.vue "islands", the same pattern as viewAsGraphBridge.ts.
+// Unlike the single "View as graph" tab, several of these islands can be
+// mounted into the same modal at once (one per migrated tab, e.g. a Gene
+// modal's "Proteins" tab stays mounted while "See also" -- still legacy --
+// is the visible one), so apps are tracked by host id rather than as a
+// single instance. Publications, Terms associated and Expression share
+// this same map/unmount mechanism rather than getting their own bridge
+// files, since their row rendering is the only thing that differs --
+// mount/unmount bookkeeping is identical.
 const mountedApps = new Map<string, App>();
 
 export function unmountPaginatedResultTab(hostId: string): void {
@@ -92,6 +94,24 @@ export function mountTermsAssociatedTab(
   if (!host) return;
   host.innerHTML = '';
   const app = createApp(TermsAssociatedTab, { fetchTerms });
+  app.mount(host);
+  mountedApps.set(hostId, app);
+}
+
+/**
+ * Mounts the Gene "Expression" tab (three static external links, no fetch
+ * of any kind) into the element with id `hostId`. Shares
+ * unmountPaginatedResultTab/unmountAllPaginatedResultTabs with the other
+ * mount functions (same `mountedApps` map), for the same modal-close
+ * cleanup as every other migrated tab, even though this one has no
+ * loading/error state of its own to clean up.
+ */
+export function mountExpressionTab(hostId: string, geneName: string): void {
+  unmountPaginatedResultTab(hostId);
+  const host = document.getElementById(hostId);
+  if (!host) return;
+  host.innerHTML = '';
+  const app = createApp(ExpressionTab, { geneName });
   app.mount(host);
   mountedApps.set(hostId, app);
 }
