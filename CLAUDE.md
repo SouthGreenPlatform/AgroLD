@@ -333,11 +333,44 @@ via `python-dotenv` in `config/settings.py`).
    whose env has a missing/placeholder secret key or no
    `DJANGO_ALLOWED_HOSTS` today: it will refuse to boot on its next
    deploy until that's fixed — worth checking before deploying this.
-9. **Error details returned to the client.** `core/exceptions.py`
-   returns `str(exc)` as-is in `{"error": "SPARQL query failed",
-   "detail": ...}` — seen above to expose the full generated SPARQL
-   query text and the raw Virtuoso error message. `llm/views.py` does
-   the same with LLM provider errors (`f"LLM request failed: {exc}"`).
+9. **✅ Fixed (2027-01-01) — Error details returned to the client.**
+   `core/exceptions.py` used to return `str(exc)` as-is in
+   `{"error": "SPARQL query failed", "detail": ...}` for every
+   `SparqlQueryError`, exposing the full generated SPARQL query text and
+   the raw Virtuoso error message — internal implementation detail for
+   every DAO-built query, not something the client asked for or could
+   act on. `llm/views.py` did the same with LLM provider errors
+   (`f"LLM request failed: {exc}"`), which can include request/response
+   internals (headers, endpoint URLs) that aren't the client's to see.
+   **Fix**: `SparqlQueryError` (`core/sparql_client.py`) now carries an
+   `expose_detail` flag, `False` by default. `execute_select` (every
+   DAO) keeps it `False`: the handler returns a generic message instead,
+   and the real error (with the query text) is logged server-side via
+   `logging.getLogger(__name__).error(...)` where it's raised.
+   `execute_select_raw` — used only by the open `/api/sparql/` proxy
+   (`graphs/views.py:sparql_proxy`) — sets `expose_detail=True`: there
+   the query is the client's own, and Virtuoso's real error is useful
+   debugging info for them (the SPARQL Editor's whole point), not an
+   internal leak. `SparqlInputError` (400, about the client's own bad
+   input value) is unchanged — that's already safe to echo back.
+   `llm/views.py`'s provider-failure branch now logs the real exception
+   and returns a flat `"LLM request failed"` with no detail.
+   `llm/views.py`'s other error branch, `LlmNotConfiguredError`, is left
+   as `str(exc)` — its message is a fixed, operator-facing string with no
+   exception internals ("No LLM provider configured. Set
+   LLM_PROVIDER=anthropic|openai and LLM_API_KEY."), not a leak.
+   Verified live against the dev server: the open proxy with a
+   malformed query still returns Virtuoso's real `SP030` syntax error in
+   full; a DAO endpoint's existing `SparqlInputError` path (bad
+   `chromosomeStart`) is unaffected; a DAO 502 (point 29's empty-keyword
+   reproducer) now returns the generic message, with the real `XM028`
+   error and the generated SPARQL only in the server log. Covered by 7
+   new tests: 6 in `core/tests.py` (`SparqlQueryErrorExposureTests`),
+   including two that
+   mock `core.sparql_client._client` to confirm `execute_select`/
+   `execute_select_raw` each set the flag correctly on the exception they
+   raise, and 1 in `llm/tests.py` asserting the exact generic response
+   body for a mocked provider failure.
 10. **Outdated dependencies — confirmed with `pip-audit -r
     backend/requirements.txt`, 20 known vulnerabilities, resolved in a
     throwaway venv on 2026-12-14:**
@@ -1694,11 +1727,14 @@ via `python-dotenv` in `config/settings.py`).
     and the backend's `GET /api/<entity>/by-keyword/?keyword=&...`
     (confirmed on `qtls/by-keyword/`, and by code reading the same
     `core/sparql_client.py:keyword_search` helper every other
-    entity's `by-keyword/` endpoint shares) fails with a **502**, whose
-    `detail` carries Virtuoso's own error: `XM028: Free-text
-    expression, line 1: phrase consists of noise words exclusively`,
-    from the generated `?o1 bif:contains '("")'` — an empty string
-    isn't a valid `bif:contains` search term for Virtuoso. The frontend
+    entity's `by-keyword/` endpoint shares) fails with a **502** from
+    Virtuoso's own error: `XM028: Free-text expression, line 1: phrase
+    consists of noise words exclusively`, from the generated `?o1
+    bif:contains '("")'` — an empty string isn't a valid `bif:contains`
+    search term for Virtuoso. Since point 9's fix, that `XM028` text is
+    only in the server log, not in the response's `detail` (a generic
+    message) — reproduce this one by running the server and checking
+    its log, not just the HTTP response. The frontend
     already handles this gracefully (renders as the existing error
     state with Retry, no crash), so this is a backend-only fix: either
     reject an empty/blank `keyword` with a 400 before building the
