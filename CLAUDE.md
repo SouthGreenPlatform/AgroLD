@@ -536,7 +536,7 @@ via `python-dotenv` in `config/settings.py`).
     `jquery.dataTables.min.js` was dropped the same day, see point 23:
     its only caller, Gene's "Terms associated" tab, is now a native Vue
     component too) via `addPlugin()`, drives the result table and the
-    two tabs still legacy (Expression, See also) through direct
+    one tab still legacy (See also) through direct
     jQuery/Bootstrap v4 DOM manipulation, and bridges
     state through `window.ModalContext`/`window.SearchContext` globals
     (see point 12) rather than Vue's own reactivity. Points 13 and 14
@@ -555,7 +555,7 @@ via `python-dotenv` in `config/settings.py`).
     standard CSS instead of Bootstrap v4 data-API wiring) is the
     planned way to retire this whole bridge layer, but as its own
     separate, planned effort — scope includes the keyword form and the
-    tabs still legacy after points 19, 20, 21, 22 and 23 (Expression, See
+    one tab still legacy after points 19, 20, 21, 22, 23 and 25 (See
     also), with the SPARQL Editor handoff (point 12, `(in Sparql)`) as
     the highest-risk remaining part to reimplement without a
     feature-parity regression.
@@ -913,12 +913,12 @@ via `python-dotenv` in `config/settings.py`).
     **Not verified**: Pathway→Participating genes, for the same
     pre-existing reason as point 19's Pathway gap (zero Pathway-typed
     entities in the live store).
-    **Remaining scope, updated**: the keyword form, Expression, See
-    also, and the SPARQL Editor handoff (`(in Sparql)`, already matched
-    exactly by this step but not migrated off the `.mdpre`/legacy-link
-    mechanism itself) are still legacy. The filtered tabs
-    (Orthology/Regulators/PPI) are migrated in point 21; Publications
-    in point 22; Gene's "Terms associated" in point 23.
+    **Remaining scope, updated**: the keyword form, See also, and the
+    SPARQL Editor handoff (`(in Sparql)`, already matched exactly by
+    this step but not migrated off the `.mdpre`/legacy-link mechanism
+    itself) are still legacy. The filtered tabs (Orthology/Regulators/
+    PPI) are migrated in point 21; Publications in point 22; Gene's
+    "Terms associated" in point 23; Expression in point 25.
 21. **✅ Added (2026-12-31) — Advanced Search's filtered paginated-table
     tabs migrated to native Vue, step 3 of point 15's planned rewrite.**
     The 3 tabs left out of point 20 because they carry a filter control
@@ -1250,3 +1250,66 @@ via `python-dotenv` in `config/settings.py`).
     right moment to fix point 23's separate "returns only the first
     non-empty ontology" bug in the same function, since both touch the
     same parsing code.
+25. **✅ Added (2027-01-01) — Advanced Search's Gene "Expression" tab
+    migrated to native Vue, step 6 of point 15's planned rewrite.**
+    Gene-only (confirmed via `grep`: no other entity script has an
+    Expression tab or a `viewExpression`-equivalent function) — three
+    static external links (Expression Atlas, IC4R Rice Expression
+    Database, IC4R Information Commons for Rice), no backend fetch at
+    all. New `ExpressionTab.vue` replaces `lib.js`'s
+    `$("#expressionResult").html(...)` string concatenation with Vue's
+    `:href` binding (`encodeURIComponent`-wrapped), which also removes
+    the unescaped-string-concatenation pattern as a side effect of the
+    rewrite, though the risk was always low (the value comes from the
+    clicked entity's own URI, not raw user input). The simplest
+    migration in this series so far: no loading/error/Retry state
+    needed, since there is nothing to fetch.
+    **Checked before writing any code, since a stale dead link would be
+    silently carried forward by a naive 1:1 port**: real HTTP probes
+    (`curl`, then a real browser for EBI since a bot-looking `curl`
+    request got a misleading 403) on `AT4G08920` (Arabidopsis) and a
+    real rice gene found via a live SPARQL query
+    (`LOC_Os12g44110`, found with `FILTER(CONTAINS(STR(?gene),
+    'LOC_Os'))` since no result happened to turn up via the app's own
+    keyword search for this ID format) found:
+    - **Expression Atlas** (`ebi.ac.uk/gxa/genes/...`): URL scheme
+      confirmed still correct (cross-checked against cached real
+      example URLs via a web search, e.g. `AT2G28950`), but the
+      service itself currently returns a generic 500 error page for
+      every gene tried, including previously-known-good ones — reads
+      as a live, temporary EBI-side outage, not a permanent
+      deprecation or URL-scheme change.
+    - **IC4R Rice Expression Database** (`expression.ic4r.org`):
+      confirmed dead at the DNS level — `NXDOMAIN`, the subdomain no
+      longer exists at all.
+    - **IC4R Information Commons for Rice** (`ic4r.org`): the domain
+      itself still resolves (Cloudflare-fronted), but every request
+      gets a Cloudflare 522 (origin server unreachable) — the site
+      behind Cloudflare is down.
+    Put to the user rather than decided silently (advisor's explicit
+    instruction: a dead link found during a migration is a product
+    decision, not a code one). **User's choice: keep all 3 links
+    unchanged** — a faithful 1:1 port, on the reasoning that both
+    failure modes found could still recover without any code change on
+    this side (EBI's outage, and IC4R's origin server both being things
+    this repo doesn't control), so removing a link now would be a
+    second point of drift to later notice and undo.
+    **Verified with real clicks and a direct `window.mountExpressionTab`
+    call**: `AT4G08920`'s Expression tab renders its 3 links with
+    `href`s identical to the legacy version's output
+    (`https://www.ebi.ac.uk/gxa/genes/AT4G08920`,
+    `http://expression.ic4r.org/global-search?gene=AT4G08920`,
+    `http://ic4r.org/genes/IC4R-AT4G08920`); a direct
+    `window.mountExpressionTab('tempExpressionTest', 'LOC_Os12g44110')`
+    call (the app's own Gene keyword search didn't resolve this
+    particular rice gene ID format to a result, so this was the
+    faster, deterministic way to test a second gene name without
+    depending on that) confirms all 3 `href`s update accordingly. No
+    new console errors (only the 2 known pre-existing harmless "Access
+    to storage is not allowed from this context" exceptions).
+    `npx vue-tsc --noEmit` and `npm run build` both pass cleanly.
+    **Remaining scope of point 15's rewrite, now down to one tab**: See
+    also (custom list rendering, `lib.js`'s `searchMoreInformations`)
+    is the only modal tab still legacy, alongside the keyword form and
+    the SPARQL Editor handoff (`(in Sparql)`) — see point 15's own
+    updated text.
