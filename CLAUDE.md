@@ -1090,13 +1090,18 @@ via `python-dotenv` in `config/settings.py`).
     of the one actually imported, just dead weight left over from an
     earlier change. The same delete-outright precedent as
     `knetmaps-lib.min.js`/`knetmaps.js` in point 19. Verified live on
-    `/sparql-editor`, whose own results viewer is not built on YASR at
-    all (confirmed via `grep -in yasr` on `SparqlEditor.vue`: no hit —
-    YASR is only ever loaded by `AdvancedSearch.vue` itself, for an
-    unrelated purpose): a plain `SELECT ?s ?p ?o WHERE {?s ?p ?o} LIMIT
-    10` still renders its Table tab correctly after the CSS import was
-    removed, with no new console errors (only pre-existing Grammarly
-    browser-extension noise, unrelated to this change).
+    `/sparql-editor`: `grep -in yasr` on `SparqlEditor.vue` does find
+    hits (`yasrbtn` CSS classes, a `<div id="yasr">` container, a
+    `yasr.min.css` import) — the page's styling and a leftover
+    container id still reference YASR's naming — but no actual YASR
+    *library* call (no `new Yasr(...)`, no load of
+    `yasr.bundled.min.js`); its own Table/JSON/Graph tabs are custom
+    Vue-rendered, not driven by the YASR plugin itself, which
+    `AdvancedSearch.vue` loads separately for an unrelated purpose. A
+    plain `SELECT ?s ?p ?o WHERE {?s ?p ?o} LIMIT 10` still renders its
+    Table tab correctly after the CSS import was removed, with no new
+    console errors (only pre-existing Grammarly browser-extension
+    noise, unrelated to this change).
     **A pre-existing "data gap" finding from the investigation leading
     into this tab, revisited and corrected**: the user shared a link to
     AgroLD's current schema
@@ -1126,10 +1131,12 @@ via `python-dotenv` in `config/settings.py`).
       `http://purl.obolibrary.org/obo/RO_0002206` (the real OBO IRI for
       "expressed in") has 8425 real triples, and
       `http://purl.agrold.org/vocabulary/expressedAt` (camelCase) has
-      2196 — in the live store, grouping both by subject type confirms
-      essentially all of them (8414/8425 and 2194/2196; the handful of
-      untyped remainders are not Gene either) are asserted with a
-      **Protein** subject (e.g. `purl.uniprot.org/uniprot/O82191`),
+      2196 — in the live store, grouping both by subject type (`COUNT
+      DISTINCT ?s`, not `COUNT(*)` — the 8425/2196 triple counts are
+      higher than the 8414/2194 distinct-subject counts simply because
+      some subjects carry more than one triple for the same predicate,
+      not because of any untyped subject) confirms every typed subject
+      found is a **Protein** (e.g. `purl.uniprot.org/uniprot/O82191`),
       never a Gene. The DAO query for both predicates uses the wrong
       IRI (`http://www.southgreen.fr/agrold/vocabulary/expressed_in`/
       `expressed_at`, wrong domain, and for `expressed_in` also the
@@ -1137,11 +1144,15 @@ via `python-dotenv` in `config/settings.py`).
       code) **and** binds the gene's own URI directly as subject with
       no bridge through its encoded protein(s) — so correcting the IRI
       alone would still not surface this data for a gene query.
-      Confirmed `AT4G08920`'s own encoded protein (`Q43125`) has
-      neither predicate asserted on it itself, so this specific test
-      gene wouldn't show a difference either way, but the subject-type
-      mismatch (Protein vs. Gene) and the wrong IRIs are independently
-      confirmed against the live store as a whole, not gene-specific.
+      Checked against `AT4G08920`'s own encoded protein (`Q43125`):
+      it has 0 `expressedAt` triples but **1** `expressed_in`
+      (`RO_0002206`) triple — i.e. this specific protein does carry
+      real `expressed_in` data that the DAO's gene-only query structure
+      still can't reach (no bridge through the encoded protein), which
+      is a sharper demonstration of the same bug rather than a
+      counter-example. The subject-type mismatch (Protein vs. Gene) and
+      the wrong IRIs are independently confirmed against the live store
+      as a whole, not specific to this one gene/protein pair.
       **Out of scope for this frontend PR** — flagged as a backend DAO
       bug to report/fix separately
       (`ontologies/dao.py:_get_onto_terms_associated_with_gene_sparql`).
