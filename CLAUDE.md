@@ -279,14 +279,27 @@ via `python-dotenv` in `config/settings.py`).
      default 500 HTML page observed with `?level=abc`.
 5. *(merged into point 1: REGEX anchoring was fixed together with
    identifier validation.)*
-6. **No business-logic tests.** `core/tests.py` now exists (9 tests,
-   `SimpleTestCase`) but only covers the security helpers
-   (`sparql_safety`, `is_read_only_query`) — purely unit-level, no
-   network calls. The DAOs themselves (complex SPARQL queries, often
-   already tweaked for performance issues — see the comments in
-   `qtls/dao.py` and `proteins/dao.py`) remain untested, so any change
-   there is made with no safety net, and by default against the
-   production Virtuoso endpoint (see *Key commands*).
+6. **Most business-logic DAOs still untested — updated 2027-01-01.**
+   45 tests now exist, `SimpleTestCase`, no network calls (`execute_select`/
+   `requests.get` mocked wherever a test needs one): `core/tests.py` (35
+   — the security helpers `sparql_safety`/`is_read_only_query`, the
+   `DJANGO_SECRET_KEY`/`DJANGO_ALLOWED_HOSTS` startup check, the
+   SPARQL/LLM error-detail-leak fix, the empty-keyword 400, and the
+   Gramene GO/PO/TO merge fix), `llm/tests.py` (8 — the `/api/llm/`
+   throttle and `history[].role` sanitization), `ontologies/tests.py`
+   (2, added alongside the Gramene fix above — the only DAO-level test
+   in the repo, and only for the one function that fix rewrote,
+   `_get_onto_terms_associated_with_gene_sparql`).
+   **`genes`, `proteins`, `qtls`, `pathways`, `graphs`: still zero test
+   files.** Every query those DAOs build (often already tweaked for
+   performance issues — see the comments in `qtls/dao.py` and
+   `proteins/dao.py`) remains untested, so any change there is made
+   with no safety net, and by default against the production Virtuoso
+   endpoint (see *Key commands*) rather than a mock. No dedicated
+   effort has been made on this point as such — `ontologies/tests.py`
+   only exists as a side effect of another fix touching that file; the
+   same is likely to keep happening one DAO at a time rather than as a
+   planned pass over all of them.
 7. **✅ Fixed (2026-12-17, partially) — no versioned API contract.**
    The frontend now lives in this repo (`frontend/`, see *Tech stack*),
    which removes the risk of drift between two repos that can't see
