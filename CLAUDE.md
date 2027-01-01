@@ -1668,3 +1668,30 @@ via `python-dotenv` in `config/settings.py`).
     400-on-bad-input pattern, see point 1), or skip the `bif:contains`
     clause entirely for an empty keyword and return an unfiltered page.
     Not fixed here (out of scope for this frontend PR).
+30. **Added (2027-01-01) — Advanced Search's entity-script/modal
+    scaffolding migrated to native Vue, the last part of point 15's
+    rewrite.** Removed: the 5 legacy entity scripts
+    (`public/scripts/advanced-search/*.js`), `lib.js`, both mount
+    bridges (`viewAsGraphBridge.ts`, `paginatedResultTabBridge.ts`), and
+    `AdvancedSearch.vue`'s `addPlugin()` chain (URI.js, the dead YASR
+    config, `lib.js`, the 5 scripts) plus its dead
+    `window.renderConceptGraph` assignment. Added: a Pinia store,
+    `useEntityModalStore` (`src/stores/entityModal.ts`), replacing
+    `window.ModalContext` and the `.mdpre` jQuery delegate; a typed
+    per-entity-type table, `src/assets/scripts/entityModalConfig.ts`
+    (describe SPARQL and endpoint paths copied verbatim from the
+    scripts it replaces, including the known wrong `agrold:description`/
+    `agrold:hasTrait` predicates on Gene/Protein/QTL, left as-is); a
+    rewritten `AdvancedSearchModal.vue` (`lang="ts"`), Vue-owned rather
+    than Bootstrap-JS-driven, with tabs mounted once on first visit and
+    kept alive via `v-show`. `PaginatedResultTab.vue`'s `(display)`/
+    `(Visualize)` links call the store's `open()` directly; per the
+    user's choice, `(Visualize)` opens straight on "View as graph"
+    instead of the entity's default tab. `vue-tsc --build --force`:
+    5 pre-existing, unrelated errors (down from 9, as `AdvancedSearchModal.vue`
+    moving to `lang="ts"` and the YASR block's removal were predicted to
+    do). `npm run build` passes. Tested live for Gene, Protein, QTL and
+    Ontology (nested opens, tab state kept across switches within a
+    session and reset on a fresh open, the graph tab's relation-exclude
+    cache persisting across re-opens); Pathway untested, same
+    zero-Pathway-data gap as points 19/20/23.
