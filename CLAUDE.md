@@ -536,7 +536,7 @@ via `python-dotenv` in `config/settings.py`).
     `jquery.dataTables.min.js` was dropped the same day, see point 23:
     its only caller, Gene's "Terms associated" tab, is now a native Vue
     component too) via `addPlugin()`, drives the result table and the
-    two tabs still legacy (Expression, See also) through direct
+    one tab still legacy (See also) through direct
     jQuery/Bootstrap v4 DOM manipulation, and bridges
     state through `window.ModalContext`/`window.SearchContext` globals
     (see point 12) rather than Vue's own reactivity. Points 13 and 14
@@ -555,7 +555,7 @@ via `python-dotenv` in `config/settings.py`).
     standard CSS instead of Bootstrap v4 data-API wiring) is the
     planned way to retire this whole bridge layer, but as its own
     separate, planned effort — scope includes the keyword form and the
-    tabs still legacy after points 19, 20, 21, 22 and 23 (Expression, See
+    one tab still legacy after points 19, 20, 21, 22, 23 and 25 (See
     also), with the SPARQL Editor handoff (point 12, `(in Sparql)`) as
     the highest-risk remaining part to reimplement without a
     feature-parity regression.
@@ -913,12 +913,12 @@ via `python-dotenv` in `config/settings.py`).
     **Not verified**: Pathway→Participating genes, for the same
     pre-existing reason as point 19's Pathway gap (zero Pathway-typed
     entities in the live store).
-    **Remaining scope, updated**: the keyword form, Expression, See
-    also, and the SPARQL Editor handoff (`(in Sparql)`, already matched
-    exactly by this step but not migrated off the `.mdpre`/legacy-link
-    mechanism itself) are still legacy. The filtered tabs
-    (Orthology/Regulators/PPI) are migrated in point 21; Publications
-    in point 22; Gene's "Terms associated" in point 23.
+    **Remaining scope, updated**: the keyword form, See also, and the
+    SPARQL Editor handoff (`(in Sparql)`, already matched exactly by
+    this step but not migrated off the `.mdpre`/legacy-link mechanism
+    itself) are still legacy. The filtered tabs (Orthology/Regulators/
+    PPI) are migrated in point 21; Publications in point 22; Gene's
+    "Terms associated" in point 23; Expression in point 25.
 21. **✅ Added (2026-12-31) — Advanced Search's filtered paginated-table
     tabs migrated to native Vue, step 3 of point 15's planned rewrite.**
     The 3 tabs left out of point 20 because they carry a filter control
@@ -1090,13 +1090,18 @@ via `python-dotenv` in `config/settings.py`).
     of the one actually imported, just dead weight left over from an
     earlier change. The same delete-outright precedent as
     `knetmaps-lib.min.js`/`knetmaps.js` in point 19. Verified live on
-    `/sparql-editor`, whose own results viewer is not built on YASR at
-    all (confirmed via `grep -in yasr` on `SparqlEditor.vue`: no hit —
-    YASR is only ever loaded by `AdvancedSearch.vue` itself, for an
-    unrelated purpose): a plain `SELECT ?s ?p ?o WHERE {?s ?p ?o} LIMIT
-    10` still renders its Table tab correctly after the CSS import was
-    removed, with no new console errors (only pre-existing Grammarly
-    browser-extension noise, unrelated to this change).
+    `/sparql-editor`: `grep -in yasr` on `SparqlEditor.vue` does find
+    hits (`yasrbtn` CSS classes, a `<div id="yasr">` container, a
+    `yasr.min.css` import) — the page's styling and a leftover
+    container id still reference YASR's naming — but no actual YASR
+    *library* call (no `new Yasr(...)`, no load of
+    `yasr.bundled.min.js`); its own Table/JSON/Graph tabs are custom
+    Vue-rendered, not driven by the YASR plugin itself, which
+    `AdvancedSearch.vue` loads separately for an unrelated purpose. A
+    plain `SELECT ?s ?p ?o WHERE {?s ?p ?o} LIMIT 10` still renders its
+    Table tab correctly after the CSS import was removed, with no new
+    console errors (only pre-existing Grammarly browser-extension
+    noise, unrelated to this change).
     **A pre-existing "data gap" finding from the investigation leading
     into this tab, revisited and corrected**: the user shared a link to
     AgroLD's current schema
@@ -1126,10 +1131,12 @@ via `python-dotenv` in `config/settings.py`).
       `http://purl.obolibrary.org/obo/RO_0002206` (the real OBO IRI for
       "expressed in") has 8425 real triples, and
       `http://purl.agrold.org/vocabulary/expressedAt` (camelCase) has
-      2196 — in the live store, grouping both by subject type confirms
-      essentially all of them (8414/8425 and 2194/2196; the handful of
-      untyped remainders are not Gene either) are asserted with a
-      **Protein** subject (e.g. `purl.uniprot.org/uniprot/O82191`),
+      2196 — in the live store, grouping both by subject type (`COUNT
+      DISTINCT ?s`, not `COUNT(*)` — the 8425/2196 triple counts are
+      higher than the 8414/2194 distinct-subject counts simply because
+      some subjects carry more than one triple for the same predicate,
+      not because of any untyped subject) confirms every typed subject
+      found is a **Protein** (e.g. `purl.uniprot.org/uniprot/O82191`),
       never a Gene. The DAO query for both predicates uses the wrong
       IRI (`http://www.southgreen.fr/agrold/vocabulary/expressed_in`/
       `expressed_at`, wrong domain, and for `expressed_in` also the
@@ -1137,11 +1144,15 @@ via `python-dotenv` in `config/settings.py`).
       code) **and** binds the gene's own URI directly as subject with
       no bridge through its encoded protein(s) — so correcting the IRI
       alone would still not surface this data for a gene query.
-      Confirmed `AT4G08920`'s own encoded protein (`Q43125`) has
-      neither predicate asserted on it itself, so this specific test
-      gene wouldn't show a difference either way, but the subject-type
-      mismatch (Protein vs. Gene) and the wrong IRIs are independently
-      confirmed against the live store as a whole, not gene-specific.
+      Checked against `AT4G08920`'s own encoded protein (`Q43125`):
+      it has 0 `expressedAt` triples but **1** `expressed_in`
+      (`RO_0002206`) triple — i.e. this specific protein does carry
+      real `expressed_in` data that the DAO's gene-only query structure
+      still can't reach (no bridge through the encoded protein), which
+      is a sharper demonstration of the same bug rather than a
+      counter-example. The subject-type mismatch (Protein vs. Gene) and
+      the wrong IRIs are independently confirmed against the live store
+      as a whole, not specific to this one gene/protein pair.
       **Out of scope for this frontend PR** — flagged as a backend DAO
       bug to report/fix separately
       (`ontologies/dao.py:_get_onto_terms_associated_with_gene_sparql`).
@@ -1239,3 +1250,72 @@ via `python-dotenv` in `config/settings.py`).
     right moment to fix point 23's separate "returns only the first
     non-empty ontology" bug in the same function, since both touch the
     same parsing code.
+25. **✅ Added (2027-01-01) — Advanced Search's Gene "Expression" tab
+    migrated to native Vue, step 6 of point 15's planned rewrite.**
+    Gene-only (confirmed via `grep`: no other entity script has an
+    Expression tab or a `viewExpression`-equivalent function) — three
+    static external links (Expression Atlas, IC4R Rice Expression
+    Database, IC4R Information Commons for Rice), no backend fetch at
+    all. New `ExpressionTab.vue` replaces `gene.js`'s
+    `$("#expressionResult").html(...)` string concatenation with Vue's
+    `:href` binding (`encodeURIComponent`-wrapped), which also removes
+    the unescaped-string-concatenation pattern as a side effect of the
+    rewrite, though the risk was always low (the value comes from the
+    clicked entity's own URI, not raw user input). The simplest
+    migration in this series so far: no loading/error/Retry state
+    needed, since there is nothing to fetch.
+    **Checked before writing any code, since a stale dead link would be
+    silently carried forward by a naive 1:1 port**: real HTTP probes
+    (`curl`, then a real browser for EBI since a bot-looking `curl`
+    request got a misleading 403) on `AT4G08920` (Arabidopsis) and one
+    real rice gene (`LOC_Os12g44110`, found via a live SPARQL query,
+    `FILTER(CONTAINS(STR(?gene), 'LOC_Os'))`) found:
+    - **Expression Atlas** (`ebi.ac.uk/gxa/genes/...`): URL scheme
+      confirmed still correct (cross-checked against cached real
+      example URLs via a web search, e.g. `AT2G28950`), but a real
+      browser got a generic 500 error page on `AT4G08920`,
+      `AT2G28950` (a cached known-good example) and even the
+      service's own `/gxa/home` landing page — the home page erroring
+      too is the strongest signal this is a live, general EBI-side
+      outage right now, not something specific to one gene or a
+      permanent URL-scheme change. (The rice gene itself only got a
+      plain `curl` 403, not independently confirmed in a real browser.)
+    - **IC4R Rice Expression Database** (`expression.ic4r.org`):
+      confirmed dead at the DNS level — `NXDOMAIN`, the subdomain no
+      longer exists at all.
+    - **IC4R Information Commons for Rice** (`ic4r.org`): the domain
+      itself still resolves (Cloudflare-fronted). One request with a
+      browser user agent got a Cloudflare 522 (origin server
+      unreachable); two earlier plain `curl` requests without one
+      simply timed out with no response — consistent with the origin
+      being down, not confirmed identically on every attempt.
+    Put to the user rather than decided silently: a dead link found
+    mid-migration is a product decision, not a code one. Offered as a
+    multiple-choice question (keep all 3 as a faithful 1:1 port; drop
+    only the 2 confirmed-dead IC4R ones; drop all 3) — **the user
+    picked "keep all 3 unchanged."**
+    **Verified with real clicks through the actual modal flow (not just
+    a direct mount call, which alone couldn't distinguish the new code
+    from a cached old script) and a direct `window.mountExpressionTab`
+    call for a second gene**: `AT4G08920`'s Expression tab renders its
+    3 links with `href`s identical to the legacy version's output
+    (`https://www.ebi.ac.uk/gxa/genes/AT4G08920`,
+    `http://expression.ic4r.org/global-search?gene=AT4G08920`,
+    `http://ic4r.org/genes/IC4R-AT4G08920`); closing that modal,
+    searching a different gene (`AT1G35560`) and opening its own
+    Expression tab confirms
+    `!!document.querySelector('#expressionResult .expression-tab')` is
+    `true` (the new component, not stale markup) with 3 `AT1G35560`
+    links. A direct `window.mountExpressionTab('tempExpressionTest',
+    'LOC_Os12g44110')` call into a throwaway container (the app's own
+    Gene keyword search didn't return a result for this one rice gene
+    ID when tried — a separate observation, not investigated or fixed
+    here) confirms all 3 `href`s update for a rice gene name too. No
+    new console errors (only the 2 known pre-existing harmless "Access
+    to storage is not allowed from this context" exceptions).
+    `npx vue-tsc --noEmit` and `npm run build` both pass cleanly.
+    **Remaining scope of point 15's rewrite, now down to one tab**: See
+    also (custom list rendering, `gene.js`'s `searchMoreInformations`,
+    confirmed via `grep` to be Gene-only like Expression) is the only
+    modal tab still legacy, alongside the keyword form and the SPARQL
+    Editor handoff (`(in Sparql)`) — see point 15's own updated text.
