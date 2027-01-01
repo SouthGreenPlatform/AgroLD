@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // AdvancedSearch.vue renders KeywordSearchResults.vue for the emitted
 // type/keyword instead of this form calling the legacy global search()
-// (public/scripts/search.js, removed -- see CLAUDE.md point 15/26: its
-// table was the last legacy consumer of lib.js's processHtmlResult()
+// (public/scripts/search.js, removed -- see CLAUDE.md point 27: its table
+// was the last legacy consumer of lib.js's now-removed processHtmlResult()
 // (in Sparql) link).
 const emit = defineEmits<{
   search: [type: string, keyword: string];

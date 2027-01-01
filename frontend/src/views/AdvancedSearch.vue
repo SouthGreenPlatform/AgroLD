@@ -24,7 +24,7 @@ declare global {
 }
 
 // KeywordSearchResults.vue reads this store directly now that the keyword
-// search results table is a native Vue component (CLAUDE.md point 26) --
+// search results table is a native Vue component (CLAUDE.md point 27) --
 // search.js, the legacy global script this store had to be bridged to via
 // window.getSpeciesTaxonScope, is gone.
 const speciesStore = useSpeciesStore();
@@ -95,12 +95,17 @@ const variables = `
   const FACETED_URL = "${FACETED_URL}";
   const SPARQL_ENDPOINT = "${SPAR_QL_ENDPOINT_URL}";
   `;
-// Add plugins. These depend on each other (lib.js expects jQuery and YASR
-// to already be defined, the advanced-search/*.js files expect lib.js,
-// etc.), so load them in order and await each one
-// instead of firing them all at once -- a fixed setTimeout() to configure
-// YASR after "roughly enough time" would silently do nothing (or throw)
-// if a script hadn't finished loading yet by then.
+// Add plugins. These depend on each other (lib.js expects jQuery to
+// already be defined, the advanced-search/*.js files expect lib.js, etc.),
+// so load them in order and await each one instead of firing them all at
+// once. The YASR load and config right below is very likely fully dead
+// now (CLAUDE.md point 27): buildResultTable()/processHtmlResult()/
+// displayResult(), this page's only past callers of anything YASR-related,
+// are all gone, and grepping this file for an actual `new Yasr(...)`/
+// `YASR(...)` construction finds none -- only this defaults configuration,
+// which has no effect unless something instantiates the widget. Left as
+// is rather than removed in this change: not confirmed dead, only very
+// likely so.
 (async () => {
   await addPlugin("/scripts/URI.js");
   await addPlugin("/sparql-editor-lib/yasr.bundled.min.js");

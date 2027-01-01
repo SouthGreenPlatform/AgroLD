@@ -527,7 +527,7 @@ via `python-dotenv` in `config/settings.py`).
     Advanced Search is legacy JSP/jQuery code wearing a Vue wrapper, not
     a native Vue component.**
     `AdvancedSearch.vue` dynamically loads a chain of legacy global-scope
-    scripts (`lib.js`, `search.js` —
+    scripts (`lib.js` —
     `knetmaps-lib(-nojquery).min.js` and `knetmaps.js` were dropped on
     2026-12-28, see point 13: the graph tab now renders through
     cytoscape.js/ESM instead, not through this legacy-script bridge;
@@ -535,13 +535,17 @@ via `python-dotenv` in `config/settings.py`).
     19: the "View as graph" tab it drove is now a native Vue component;
     `jquery.dataTables.min.js` was dropped the same day, see point 23:
     its only caller, Gene's "Terms associated" tab, is now a native Vue
+    component too; `search.js` was dropped 2027-01-01, see point 27: its
+    keyword-search results table, and with it the last legacy
+    implementation of the "(in Sparql)" handoff, is now a native Vue
     component too) via `addPlugin()` and bridges state through
     `window.ModalContext`/`window.SearchContext` globals (see point 12)
-    rather than Vue's own reactivity. As of point 26, every modal tab's
+    rather than Vue's own reactivity. As of point 27, every modal tab's
     *content* (Proteins, Orthology, Regulators, Publications, Terms
-    associated, View as graph, Expression, See also) renders through a
-    native Vue island — but the bridge layer around them is still
-    legacy: the keyword search form and its result table, each entity
+    associated, View as graph, Expression, See also) and the keyword
+    search's own results table render through a native Vue island — but
+    the bridge layer around them is still legacy: the keyword search
+    form itself (the `<input>`/dropdown/button UI), each entity
     script's own scaffolding (`getDescription`, `addEvents`, the `html`
     template that builds the modal's tab strip), the Bootstrap modal
     itself, and the `window.ModalContext`/`invoke()` wiring that opens a
@@ -560,10 +564,11 @@ via `python-dotenv` in `config/settings.py`).
     `window.*` globals, Vue-managed DOM instead of direct jQuery calls,
     standard CSS instead of Bootstrap v4 data-API wiring) is the
     planned way to retire this whole bridge layer, but as its own
-    separate, planned effort — scope is now just the keyword form, the
-    entity-script/modal scaffolding, and the SPARQL Editor handoff
-    (point 12, `(in Sparql)`), the highest-risk remaining part to
-    reimplement without a feature-parity regression.
+    separate, planned effort — scope is now just the keyword search form
+    itself (the `<input>`/dropdown/button UI, still jQuery-bridged
+    through `window.SearchContext`) and the entity-script/modal
+    scaffolding described above (point 27's own text has more detail on
+    what this no longer includes).
 16. **✅ Added (2026-12-28) — SparqlEditor "Graph" tab, reusing point
     13's cytoscape.js integration.** `conceptGraph.ts` now exports a
     shared `mountGraph()` helper used by both `renderConceptGraph`
@@ -921,9 +926,11 @@ via `python-dotenv` in `config/settings.py`).
     **Remaining scope, updated**: the keyword form and the SPARQL Editor
     handoff (`(in Sparql)`, already matched exactly by this step but not
     migrated off the `.mdpre`/legacy-link mechanism itself) are still
-    legacy. The filtered tabs (Orthology/Regulators/PPI) are migrated in
-    point 21; Publications in point 22; Gene's "Terms associated" in
-    point 23; Expression in point 25; See also in point 26.
+    legacy at this point. The filtered tabs (Orthology/Regulators/PPI)
+    are migrated in point 21; Publications in point 22; Gene's "Terms
+    associated" in point 23; Expression in point 25; See also in point
+    26; the SPARQL Editor handoff's own remaining legacy code (the
+    keyword search results table) in point 27.
 21. **✅ Added (2026-12-31) — Advanced Search's filtered paginated-table
     tabs migrated to native Vue, step 3 of point 15's planned rewrite.**
     The 3 tabs left out of point 20 because they carry a filter control
@@ -1359,6 +1366,118 @@ via `python-dotenv` in `config/settings.py`).
     `npm run build` both pass.
     **Scope note**: every modal tab's content is now a native Vue
     island. The keyword search form, each entity script's own
-    scaffolding, the Bootstrap modal, the `ModalContext`/`invoke()`
-    bridge, and the SPARQL Editor handoff are still legacy — see point
-    15's own text.
+    scaffolding, the Bootstrap modal, and the `ModalContext`/`invoke()`
+    bridge are still legacy — see point 15's own text. (The SPARQL
+    Editor handoff's own last piece of legacy code, the keyword search
+    results table, is migrated next, in point 27.)
+27. **✅ Added (2027-01-01) — Advanced Search's keyword search results
+    table migrated to native Vue, retiring the last legacy
+    implementation of the "(in Sparql)" handoff.** Asked to continue
+    point 15's separately-listed "SPARQL Editor handoff" item, a grep
+    for its only remaining legacy code (`lib.js`'s `processHtmlResult()`)
+    found a single caller: `search.js`, the keyword search form's own
+    results table (the "Id | URI | graph | keyword_reference" table
+    shown on `/advanced-search` before any modal opens) — every modal
+    tab already used the native `PaginatedResultTab.vue` version of this
+    same handoff from earlier steps. So "migrate the handoff" meant
+    migrating this one table, not the keyword form's own `<input>`/
+    dropdown/button UI, which point 15 lists as a separate remaining
+    item and stays legacy.
+    An advisor review before implementation caught a mounting-lifecycle
+    bug the naive approach would have hit: mounting the new table
+    through the existing `paginatedResultTabBridge.ts` (the shared
+    `mountedApps` map every modal-tab island uses) would have it
+    destroyed by `AdvancedSearchModal.vue`'s `unmountAllPaginatedResultTabs()`,
+    called unconditionally on every modal open *and* close — the
+    keyword results table would vanish the instant any entity modal was
+    opened or closed. Fixed by making the new component a genuine
+    declarative child in `AdvancedSearch.vue`'s own template instead
+    (`<KeywordSearchResults v-if="searchType" :key="searchSeq" ... />`,
+    `searchSeq` incrementing on every search to reset to page 0),
+    entirely outside that bridge's lifecycle.
+    New `KeywordSearchResults.vue` wraps the existing
+    `PaginatedResultTab.vue` (`fetchPage` needing only `page`, not the
+    `filterValue` the prop type also allows — the same assignability
+    already used elsewhere). It reads the species scope directly from
+    `useSpeciesStore()` instead of through the `window.getSpeciesTaxonScope`
+    bridge `search.js` needed (removed along with it, since nothing else
+    used it). `AdvancedSearchForm.vue`'s submit handler now `emit`s a
+    `search` event instead of calling the legacy global `search()`.
+    `PaginatedResultTab.vue` gained a `keyword_reference` column
+    renderer: the backend wraps matched terms in literal `<b>...</b>`
+    markers (Virtuoso's `bif:search_excerpt`, via
+    `core/sparql_client.py:keyword_search`) for highlighting. Rather
+    than `v-html` (which the legacy `buildResultTable()` also avoided,
+    with a narrower, easier-to-get-wrong, hand-written escape/un-escape
+    dance — see point 12), the new `keywordReferenceParts()` splits the
+    raw string on the `<b>...</b>` markers and renders each part through
+    ordinary Vue text interpolation, auto-escaped either way — a bold
+    part can never execute as markup even if a future data source
+    stopped being well-formed.
+    `search.js` was deleted outright (confirmed via grep: its only
+    caller of the global `search()` was itself and the form's click
+    handler, both gone). From `lib.js`: `buildResultTable()`,
+    `processHtmlResult()`, `addNavButtonsADVS()` (confirmed zero
+    remaining callers) and the already-dead `displayHoldMessage()`/
+    `removeHoldMessage()`/`displayResult()` (YASR-based, already
+    unreachable before this change) were removed; `escapeHtml()` stays,
+    still used by `dispalyHeader()`.
+    **Found along the way, not fixed (pre-existing, present identically
+    in the legacy table)**: the Next button only renders when
+    `rows.length === pageSize`, so a short page followed by a non-empty
+    later page hides Next and strands the user. Confirmed live, not
+    hypothetical: `genes/by-keyword/?keyword=gene&pageSize=30` returns
+    21 rows on page 0 and 27 on page 1 — page 1's rows are real but
+    unreachable through the UI. All 5 protein keywords tried during this
+    step's own testing (protein/kinase/factor/binding/transcription)
+    also returned under 30 rows each, so this wasn't exercised as a
+    false negative for Protein specifically, only confirmed for Gene.
+    Not fixed in this step (out of scope: pre-existing, shared by every
+    `PaginatedResultTab.vue` consumer, not introduced here) — worth a
+    follow-up (e.g. requesting one extra row to know if a next page
+    exists, the classic "fetch pageSize+1" pattern).
+    Verified with real clicks, going through the app's own nav menu
+    (Home → Search → Advanced Search) rather than a URL load, to
+    exercise a real mount/remount rather than a fresh page load every
+    time: QTL keyword "drought" (30 rows on page 0, confirmed via
+    `document.querySelectorAll` count) — Next shows page 1 (551, 508,
+    550, ...), Previous returns to the exact page-0 list (298, 382,
+    282, ...), Next again reproduces page 1; typing a new keyword
+    ("quality") without reloading resets to page 0 with no Previous
+    button, and renders its own highlighted keyword ("Eating
+    **quality**.") correctly — confirming the `:key="searchSeq"` remount
+    actually fires on a fresh search, not just on first mount. `(display)`
+    on a QTL row opens its modal (itself showing the known, pre-existing
+    `qtaro.qtl/` vs `qtl/` IRI-mismatch "No results found.", unrelated to
+    this change — see point 20); closing it leaves the results table
+    exactly as it was (the mounting-lifecycle fix above, confirmed live,
+    not just by code reading). `(in Sparql)` clicked from the keyword
+    table itself (QTL `551`) and separately from a still-legacy modal
+    tab (Gene `AT4G08920` → Proteins → protein `Q43125`) both correctly
+    open `/sparql-editor` with the expected `PREFIX uri:<...>` query
+    pre-filled and "Query loaded from chat" shown (that status wording,
+    inherited unchanged from the chat page's own handoff, applies here
+    too — not new, not fixed in this step). The Enter key correctly
+    triggers a search (used for every search above, not just confirmed
+    once). A non-Ontology search's request carries `taxonIds=...`
+    (confirmed via the network panel for a QTL search, the species
+    store's full default id list since no species was narrowed on
+    Home); an Ontology search's request carries no `taxonIds` at all
+    (confirmed the same way) — matching the legacy behavior exactly.
+    **Not verified through the UI**: Ontology keyword search — "nucleus"
+    and "growth" both returned empty results in manual testing (no
+    working Ontology keyword was found); only its empty-result rendering
+    and its correct omission of `taxonIds` were confirmed, not a real
+    non-empty Ontology result set. Pathway keyword search was not tried
+    at all, for the same pre-existing zero-Pathway-data reason already
+    noted in points 19/20.
+    No new console errors beyond the 2 known pre-existing harmless
+    "Access to storage is not allowed from this context" exceptions.
+    `npx vue-tsc --noEmit` and `npm run build` both pass cleanly.
+    **Remaining scope of point 15's rewrite**: only the keyword search
+    form's own `<input>`/dropdown/button UI (still jQuery-bridged
+    through `window.SearchContext`) and the entity-script/modal
+    scaffolding (`getDescription`/`addEvents`/the `html` tab-strip
+    template/the Bootstrap modal itself/`window.ModalContext`/`invoke()`)
+    remain legacy — every modal tab's content and the keyword search's
+    own results table are now native Vue.

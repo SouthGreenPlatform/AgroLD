@@ -42,10 +42,11 @@ let requestId = 0;
 let alive = true;
 
 function openInSparqlEditor(uri: string): void {
-  // Matches lib.js's processHtmlResult() (in Sparql) link exactly: same
-  // query shape, same localStorage key, same full navigation (no router --
-  // this island is a separate Vue app, and a router push would leave the
-  // Bootstrap modal backdrop behind).
+  // Matches the legacy lib.js (in Sparql) link this replaced (CLAUDE.md
+  // point 15/27 -- lib.js's own version, processHtmlResult(), is gone):
+  // same query shape, same localStorage key, same full navigation (no
+  // router -- this island is a separate Vue app, and a router push would
+  // leave the Bootstrap modal backdrop behind).
   const sparqlQuery =
     `PREFIX uri:<${uri}>\nSELECT ?property ?hasValue ?isValueOf\nWHERE {\n  { uri: ?property ?hasValue }\n  UNION\n  { ?isValueOf ?property uri:}\n}`;
   localStorage.setItem('sparql-query-from-chat', sparqlQuery);
