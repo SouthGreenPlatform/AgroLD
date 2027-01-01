@@ -4,7 +4,7 @@ SimpleTestCase: this project has no DATABASES configured (see
 config/settings.py), so django.test.TestCase fails at setup."""
 import os
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from django.test import SimpleTestCase
 
@@ -274,3 +274,40 @@ class KeywordSearchEmptyKeywordTests(SimpleTestCase):
         except SparqlInputError as exc:
             response = agrold_exception_handler(exc, {})
         self.assertEqual(response.status_code, 400)
+
+
+class GrameneOntoTermsMergeTests(SimpleTestCase):
+    """A gene commonly carries more than one ontology's worth of Gramene
+    annotations at once (confirmed live: AT4G08920 has both GO and PO
+    entries) -- get_onto_terms_associated_with_gene_gramene used to return
+    on the first non-empty ontology in ("GO", "PO", "TO"), silently
+    dropping the rest."""
+
+    def _mock_response(self, annotations):
+        response = Mock()
+        response.raise_for_status = Mock()
+        response.json.return_value = [{"_id": "AT4G08920", "annotations": annotations}]
+        return response
+
+    def test_merges_every_non_empty_ontology(self):
+        from core.external_services import get_onto_terms_associated_with_gene_gramene
+
+        annotations = {
+            "GO": {"entries": [{"id": "GO:0005634"}]},
+            "PO": {"entries": [{"id": "PO:0007098"}, {"id": "PO:0001054"}]},
+        }
+        with patch("requests.get", return_value=self._mock_response(annotations)):
+            results = get_onto_terms_associated_with_gene_gramene("AT4G08920")
+
+        self.assertEqual(
+            [r["id"] for r in results], ["GO:0005634", "PO:0007098", "PO:0001054"]
+        )
+
+    def test_single_ontology_still_returned(self):
+        from core.external_services import get_onto_terms_associated_with_gene_gramene
+
+        annotations = {"TO": {"entries": [{"id": "TO:0000387"}]}}
+        with patch("requests.get", return_value=self._mock_response(annotations)):
+            results = get_onto_terms_associated_with_gene_gramene("AT4G08920")
+
+        self.assertEqual([r["id"] for r in results], ["TO:0000387"])

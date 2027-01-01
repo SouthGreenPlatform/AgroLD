@@ -234,24 +234,56 @@ def get_onto_terms_associated_with_protein(protein_id: str, page: int, page_size
 
 
 def _get_onto_terms_associated_with_gene_sparql(gene_id: str) -> list[dict]:
+    """GO/PO/TO terms for a gene's encoded protein(s), from AgroLD's own
+    local SPARQL data rather than the external Gramene lookup.
+
+    The original version of this query joined a gene directly to
+    participates_in/located_in/has_function/expressed_in/expressed_at, with
+    no bridge through its encoded protein -- confirmed live (2026-12-31,
+    CLAUDE.md point 23) that participates_in/located_in/has_function have
+    zero triples store-wide, and expressed_in/expressed_at exist but attach
+    free-text UniProt "tissue specificity" comments to Proteins, not term
+    IRIs, so none of the five ever matched.
+
+    The real local path is gene -sio:SIO_010078-> protein -(any relation)->
+    term, the same bridge genes.dao's own publications lookup uses. The
+    relation itself varies by how a species' data was loaded (confirmed
+    live: vocab:classifiedWith for Arabidopsis, rdfs:seeAlso for wheat, per
+    querypatterns.ts's own comment) -- matching any predicate and filtering
+    on the term's own IRI, the same predicate-agnostic style
+    get_onto_terms_associated_with_protein already uses, is what actually
+    finds them regardless. namespace/def are OPTIONAL: a term is still
+    reported by id/name if either is missing on it. evidence_code isn't
+    stored locally at all (confirmed live: the old vocab:evidence_code
+    predicate this mirrors has zero triples store-wide) and isn't selected
+    here; the tab already renders a missing key as blank (point 18).
+
+    Known gap, not fixed here: this only finds terms for a gene that has a
+    SIO_010078 link to a protein in the store. A gene with no such link
+    (confirmed live for a sampled rice gene, and for the wheat transcripts
+    querypatterns.ts's own pattern reaches, which aren't bridged from any
+    gene via SIO_010078 either) returns nothing from this function --
+    get_onto_terms_associated_with_gene still merges in Gramene's own
+    result for those.
+    """
     gene_id = validate_token(gene_id, field="geneId")
     query = (
-        f"PREFIX uri:<http://purl.agrold.org/resource/{gene_id}>\n"
-        "SELECT ?def (str(?name) as ?name) (str(?namespace) as ?namespace) (str(?id) as ?id) ?evidence_code ?subset\n"
+        "PREFIX rdfs:<http://www.w3.org/2000/01/rdf-schema#>\n"
+        "PREFIX meaning:<http://purl.obolibrary.org/obo/IAO_0000115>\n"
+        "PREFIX oboInOwl:<http://www.geneontology.org/formats/oboInOwl#>\n"
+        "PREFIX sio:<http://semanticscience.org/resource/>\n"
+        f"PREFIX gene:<http://purl.agrold.org/resource/{gene_id}>\n"
+        "SELECT DISTINCT (str(?id) as ?id) (str(?name) as ?name)"
+        " (str(?namespace) as ?namespace) (str(?def) as ?def)\n"
         "WHERE {\n"
-        "  {uri: <http://purl.obolibrary.org/obo/participates_in> ?ontoTermURI.}\n"
-        "  UNION\n"
-        "  {uri: <http://www.southgreen.fr/agrold/vocabulary/expressed_in> ?ontoTermURI.}\n"
-        "  UNION\n"
-        "  {uri: <http://purl.obolibrary.org/obo/located_in> ?ontoTermURI.}\n"
-        "  UNION\n"
-        "  {uri: <http://www.southgreen.fr/agrold/vocabulary/expressed_at> ?ontoTermURI.}\n"
-        "  UNION\n"
-        "  {uri: <http://purl.obolibrary.org/obo/has_function> ?ontoTermURI.}\n"
-        "  ?ontoTermURI <http://purl.obolibrary.org/obo/IAO_0000115> ?def;\n"
-        "  <http://www.w3.org/2000/01/rdf-schema#label> ?name;\n"
-        "  <http://www.geneontology.org/formats/oboInOwl#id> ?id;\n"
-        "  <http://www.geneontology.org/formats/oboInOwl#hasOBONamespace> ?namespace.\n"
+        "  gene: sio:SIO_010078 ?protein .\n"
+        "  ?protein ?relation ?term .\n"
+        "  FILTER(REGEX(STR(?term), \"/obo/(GO|PO|TO)_[0-9]+$\"))\n"
+        "  ?term rdfs:label ?name .\n"
+        "  BIND(REPLACE(STR(?term), '^.*(#|/)', \"\") AS ?localname)\n"
+        "  BIND(REPLACE(?localname, \"_\", \":\") as ?id)\n"
+        "  OPTIONAL { ?term oboInOwl:hasOBONamespace ?namespace }\n"
+        "  OPTIONAL { ?term meaning: ?def }\n"
         "}"
     )
     return execute_select(query)
