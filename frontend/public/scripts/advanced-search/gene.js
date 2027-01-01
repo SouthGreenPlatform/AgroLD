@@ -133,13 +133,16 @@ BIND(REPLACE(str(?entity), \'^.*(#|/)\', "") AS ?Id) \
     mountViewAsGraphTab(this.uri, "graphViewResult");
   },
   searchMoreInformations: function () {
-    $("#moreInfosResult").html('<ul></ul>');
-    fetchApiJSON("/genes/see-also/?geneUri=" + encodeURIComponent(this.uri))
-      .then(function (rows) {
-        for (var i = 0; i < rows.length; i++) {
-          $("#moreInfosResult ul").append('<li><a href="' + rows[i].link + '" target="_blank">' + rows[i].link + '</a></li>');
-        }
-      });
+    // Migrated to a native Vue island (CLAUDE.md point 15 continued): real
+    // pagination, unlike the legacy version which always fetched page 0
+    // with the backend's default pageSize and silently dropped the rest
+    // (some genes carry several thousand distinct see-also links). Vue's
+    // :href/text binding also removes the unescaped-string-concatenation
+    // pattern the old jQuery .append() call had.
+    var geneUri = this.uri;
+    mountSeeAlsoTab("moreInfosResult", function (page) {
+      return fetchApiJSON("/genes/see-also/?geneUri=" + encodeURIComponent(geneUri) + "&pageSize=" + DEFAULT_PAGE_SIZE + "&page=" + page);
+    }, DEFAULT_PAGE_SIZE);
   },
   html: '<nav id="genePage" class="nav nav-tabs flex-column flex-sm-row advs">\
                    <div id="proteinContainer">\
