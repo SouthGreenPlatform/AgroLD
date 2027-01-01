@@ -1,80 +1,81 @@
 <script setup lang="ts">
+import { ref, onMounted, onBeforeUnmount } from 'vue';
+
 // AdvancedSearch.vue renders KeywordSearchResults.vue for the emitted
-// type/keyword instead of this form calling the legacy global search()
-// (public/scripts/search.js, removed -- see CLAUDE.md point 27: its table
-// was the last legacy consumer of lib.js's now-removed processHtmlResult()
-// (in Sparql) link).
+// type/keyword instead of this form calling a global search() (see
+// CLAUDE.md point 27). This component itself no longer touches jQuery or
+// window.SearchContext at all (point 28): AdvancedSearchModal.vue now
+// resolves the entity type from each result link's own `name` attribute
+// instead.
 const emit = defineEmits<{
   search: [type: string, keyword: string];
 }>();
 
-$(document).ready(function (e) {
+interface ConceptOption {
+  param: string;
+  label: string;
+  placeholder: string;
+}
 
-  // AdvancedSearchModal.vue reads/writes this as a bare global
-  // (SearchContext.type, SearchContext.uri); declaring it with `var`
-  // alone keeps it private to this $(document).ready() closure, which is
-  // exactly what made the modal's "display" action throw. Keep the local
-  // binding (so the rest of this closure doesn't need to change) but
-  // point it at the same object as window.SearchContext.
-  var SearchContext = window.SearchContext = {
-    type: null,
-    uri: null,
-    keyword: null,
-    ACTIVE: null // future CURRENT_RESULT
-  };
+const CONCEPTS: ConceptOption[] = [
+  { param: 'gene', label: 'Gene', placeholder: 'e.g., stachyose, TCP2' },
+  { param: 'protein', label: 'Protein', placeholder: 'e.g., TBP1, qtl' },
+  { param: 'qtl', label: 'QTL', placeholder: 'e.g., BNL6.32, trait' },
+  { param: 'pathway', label: 'Pathway', placeholder: 'e.g., fermentation, acetate' },
+  { param: 'ontology', label: 'Ontology', placeholder: 'e.g., plant height, regulation of gene expression' },
+];
 
-  $('input[type=text]#keyword').on('keydown', function (e) {
-    if (e.which == 13) {
-      $('#jcb').click();
-    }
-  });
-  $('#jcb').click(function (e) {
-    e.stopPropagation();
-    e.preventDefault();
-    if ($('#afft').attr('value') === "") {
-      $("#message").html('Select a type please');
-    } else {
-      if (!($('#advanced-form').attr('class').includes('searched')))
-        $('#advanced-form').addClass('searched');
-      $("#message").html('');
-      checkForm();
-      emit('search', SearchContext.type, SearchContext.keyword);
-    }
-  });
+const selectedType = ref('');
+const selectedLabel = ref('');
+const placeholder = ref('Search term, or select a filter on the left');
+const keyword = ref('');
+const message = ref('');
+const dropdownOpen = ref(false);
+const hasSearched = ref(false);
 
-  $('.cht a').click(function (e) {
-    e.preventDefault();
-    // Also stops this click from reaching Bootstrap's own document-level
-    // dismiss listener (click.bs.dropdown.data-api), which is what
-    // normally closes the menu on any outside-or-inside click -- without
-    // it, selecting an item never closed the dropdown. Closed explicitly
-    // below instead, via the same jQuery plugin the "Filter by" toggle
-    // button already opens it with.
-    e.stopPropagation();
-    var param = $(this).attr("href").replace("#", "");
-    var concept = $(this).text();
-    $('#afft').text(concept);
-    $('#afft').val(param);
+const dropdownRef = ref<HTMLElement | null>(null);
 
-    var placeholders = {
-      gene: "e.g., stachyose, TCP2",
-      protein: "e.g., TBP1, qtl",
-      qtl: "e.g., BNL6.32, trait",
-      pathway: "e.g., fermentation, acetate",
-      ontology: "e.g., plant height, regulation of gene expression"
-    };
-    $('#keyword').attr('placeholder', placeholders[param] || "Search term...");
-    $('#afft').dropdown('toggle');
-  });
+function toggleDropdown(): void {
+  dropdownOpen.value = !dropdownOpen.value;
+}
 
-  // functions
-  function checkForm() {
-    SearchContext.type = $('#afft').attr('value');
-    SearchContext.keyword = $('#keyword').val();
+function selectConcept(concept: ConceptOption): void {
+  selectedType.value = concept.param;
+  selectedLabel.value = concept.label;
+  placeholder.value = concept.placeholder;
+  dropdownOpen.value = false;
+}
+
+function onOutsideClick(e: MouseEvent): void {
+  if (dropdownOpen.value && dropdownRef.value && !dropdownRef.value.contains(e.target as Node)) {
+    dropdownOpen.value = false;
   }
+}
 
+function onEscape(e: KeyboardEvent): void {
+  if (e.key === 'Escape' && dropdownOpen.value) {
+    dropdownOpen.value = false;
+  }
+}
+
+onMounted(() => {
+  document.addEventListener('click', onOutsideClick);
+  document.addEventListener('keydown', onEscape);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener('click', onOutsideClick);
+  document.removeEventListener('keydown', onEscape);
 });
 
+function submitSearch(): void {
+  if (selectedType.value === '') {
+    message.value = 'Select a type please';
+    return;
+  }
+  message.value = '';
+  hasSearched.value = true;
+  emit('search', selectedType.value, keyword.value);
+}
 </script>
 
 <template>
@@ -82,24 +83,41 @@ $(document).ready(function (e) {
     <div class="container delim">
       <div class="row">
         <div class="col-lg-12">
-          <span style="color:#ff0000" id="message"></span>
+          <span style="color:#ff0000" id="message">{{ message }}</span>
           <div class="input-group">
-            <div class="input-group-btn">
-              <button type="button" id="afft" value="" class="btn btn-secondary dropdown-toggle" data-toggle="dropdown"
-                aria-haspopup="true" aria-expanded="false">
-                Filter by
+            <div class="input-group-btn" ref="dropdownRef">
+              <button
+                type="button"
+                id="afft"
+                class="btn btn-secondary dropdown-toggle"
+                aria-haspopup="true"
+                :aria-expanded="dropdownOpen"
+                @click="toggleDropdown"
+              >
+                {{ selectedLabel || 'Filter by' }}
               </button>
-              <div class="dropdown-menu cht">
-                <a class="dropdown-item" href="#gene">Gene</a>
-                <a class="dropdown-item" href="#protein">Protein</a>
-                <a class="dropdown-item" href="#qtl">QTL</a>
-                <a class="dropdown-item" href="#pathway">Pathway</a>
-                <a class="dropdown-item" href="#ontology">Ontology</a>
+              <div class="dropdown-menu cht" :style="{ display: dropdownOpen ? 'block' : 'none' }">
+                <a
+                  v-for="concept in CONCEPTS"
+                  :key="concept.param"
+                  class="dropdown-item"
+                  href="#"
+                  @click.prevent="selectConcept(concept)"
+                >{{ concept.label }}</a>
               </div>
             </div>
-            <input id="keyword" class="keyword" name="keyword" type="text" autofocus placeholder="Search term, or select a filter on the left">
+            <input
+              id="keyword"
+              class="keyword"
+              name="keyword"
+              type="text"
+              autofocus
+              :placeholder="placeholder"
+              v-model="keyword"
+              @keydown.enter="submitSearch"
+            >
             <span class="input-group-btn">
-              <button class="btn btn-primary yasrbtn" id="jcb" value="Search" style="border-radius: 0 5px 5px 0;">
+              <button class="btn btn-primary yasrbtn" id="jcb" value="Search" style="border-radius: 0 5px 5px 0;" @click="submitSearch">
                 <svg color="white" xmlns="http://www.w3.org/2000/svg" width="1rem" height="1rem" viewBox="0 0 512 512">
                   <!--Font Awesome Free 6.5.2 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free Copyright 2024 Fonticons, Inc. -->
                   <path fill="currentColor"
@@ -107,19 +125,7 @@ $(document).ready(function (e) {
                 </svg>
                 Search terms
               </button>
-              <button class="btn btn-info" data-toggle="collapse" id="historyAdvanced" aria-expanded="false"
-                data-target="#historyAdvancedList" aria-controls="#historyAdvancedList" style="border-radius: 0 0 5px;">
-                History
-              </button>
             </span>
-          </div>
-        </div>
-      </div>
-      <div class="col">
-        <div class="collapse" id="historyAdvancedList">
-          <hr />
-          <div id="historyAdvancedListPush" class="grid-3-rows">
-
           </div>
         </div>
       </div>

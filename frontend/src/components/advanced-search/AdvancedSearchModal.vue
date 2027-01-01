@@ -54,8 +54,7 @@ function onDisplayClick(e) {
   if (++MODAL_OPEN < 2) {
     $('body #result-modal').modal();
     console.log('************ # CACHE URI ' + ModalContext.uri);
-  } else
-    SearchContext.uri = decodeURIComponent(e.target.id);
+  }
   e.preventDefault();
 }
 
@@ -76,11 +75,14 @@ onUnmounted(() => {
 function initModalContent(n) {
   console.log('####--- MODAL ---####');
   console.log('# -- initModalContent()');
-  // get the select type through research context 
-  if (MODAL_OPEN == 0)
-    ModalContext.ACTIVE = window[SearchContext.type];
-  else
-    ModalContext.ACTIVE = window[n];
+  // n is always the clicked .mdpre link's own `name` attribute, which
+  // PaginatedResultTab.vue sets to its entityType prop on every row it
+  // renders -- reliable on every call, not just after MODAL_OPEN has
+  // already been incremented once. This used to special-case the very
+  // first open (MODAL_OPEN == 0) by reading window.SearchContext.type
+  // instead, a global the keyword search form had to keep in sync for
+  // no other reason (see CLAUDE.md point 28).
+  ModalContext.ACTIVE = window[n];
   WaitingModal(0);
   // Tear down any "View as graph"/paginated-table island mounted for the
   // previously open entity before this wholesale jQuery .html() replacement

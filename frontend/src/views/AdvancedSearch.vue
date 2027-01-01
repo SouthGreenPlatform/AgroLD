@@ -146,7 +146,7 @@ const variables = `
   </ArianThread>
   <div class="foowrap">
     <section>
-      <div id="advanced-form" class="border-right">
+      <div id="advanced-form" class="border-right" :class="{ searched: searchSeq > 0 }">
         <AdvancedSearchForm @search="onSearch" />
         <AdvancedSearchModal />
         <!-- <jsp:include page="WEB-INF/jspf/advancedForm.jsp"></jsp:include>
